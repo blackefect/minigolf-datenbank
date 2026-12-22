@@ -14,11 +14,11 @@ pool = ConnectionPool(DSN, min_size=1, max_size=10, open=False, kwargs={"row_fac
 
 
 class ApiError(Exception):
-    """Fehler mit HTTP-Status; der Text wird dem Benutzer angezeigt."""
+    """Fehler mit HTTP-Status; der Text wird dem Benutzer angezeigt, weitere Angaben gehen mit in die Antwort."""
 
-    def __init__(self, status, msg):
+    def __init__(self, status, msg, **data):
         super().__init__(msg)
-        self.status = status
+        self.status, self.data = status, data
 
 
 # --- Datenbank ------------------------------------------------------------

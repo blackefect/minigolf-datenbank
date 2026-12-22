@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS shares (
     can_enter  boolean NOT NULL DEFAULT false,                     -- darf Runden für den Spieler erfassen
     created    timestamptz NOT NULL DEFAULT now()
 );
--- Freigaben an Gruppen gibt es nicht mehr: Wer Mitglied ist, teilt seine Ergebnisse mit der Gruppe.
+-- Freigaben an Gruppen gibt es nicht mehr: Mitglieder sehen die Runden, die in der Gruppe eingetragen sind (rounds.group_id).
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'shares' AND column_name = 'group_id') THEN
         DELETE FROM shares WHERE group_id IS NOT NULL;
@@ -211,23 +211,39 @@ CREATE TABLE IF NOT EXISTS group_invites (
     UNIQUE (group_id, email)
 );
 
+-- Gruppe, in der eine Runde oder ein Turnier eingetragen wurde (NULL = privat). Die Runde gehört weiterhin dem Spieler;
+-- Runden eines Turniers haben immer dieselbe Gruppe wie das Turnier.
+ALTER TABLE rounds      ADD COLUMN IF NOT EXISTS group_id int REFERENCES groups(id) ON DELETE SET NULL;
+ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS group_id int REFERENCES groups(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS rounds_group_idx ON rounds (group_id) WHERE group_id IS NOT NULL;
+
 -- Zentrale Rechteregeln; alle Abfragen der API gehen hierüber.
 CREATE OR REPLACE FUNCTION my_players(uid int) RETURNS SETOF int LANGUAGE sql STABLE AS $$
     SELECT player_id FROM users WHERE id = uid AND player_id IS NOT NULL
 $$;
--- Mitglieder meiner Gruppen (sehen einander und erfassen füreinander) und direkt für mich freigegebene Spieler
+CREATE OR REPLACE FUNCTION my_groups(uid int) RETURNS SETOF int LANGUAGE sql STABLE AS $$
+    SELECT group_id FROM group_members WHERE user_id = uid
+$$;
+-- Spieler, die mir ihre Ergebnisse persönlich freigegeben haben
 CREATE OR REPLACE FUNCTION shared_players(uid int, need_enter boolean) RETURNS SETOF int LANGUAGE sql STABLE AS $$
-    SELECT u.player_id FROM group_members me JOIN group_members m ON m.group_id = me.group_id JOIN users u ON u.id = m.user_id
-     WHERE me.user_id = uid AND u.player_id IS NOT NULL
-    UNION
     SELECT s.player_id FROM shares s JOIN users u ON u.player_id = s.player_id
      WHERE s.user_id = uid AND (s.can_enter OR NOT need_enter)
 $$;
+-- Spieler, von denen ich alles sehe: ich selbst und persönliche Freigaben
 CREATE OR REPLACE FUNCTION visible_players(uid int) RETURNS SETOF int LANGUAGE sql STABLE AS $$
     SELECT my_players(uid) UNION SELECT shared_players(uid, false)
 $$;
-CREATE OR REPLACE FUNCTION enterable_players(uid int) RETURNS SETOF int LANGUAGE sql STABLE AS $$
-    SELECT my_players(uid) UNION SELECT shared_players(uid, true)
+-- Mitglieder meiner Gruppen; voneinander sehen sie nur die Runden, die in der jeweiligen Gruppe eingetragen sind
+CREATE OR REPLACE FUNCTION group_players(uid int) RETURNS TABLE (group_id int, player_id int) LANGUAGE sql STABLE AS $$
+    SELECT m.group_id, u.player_id FROM group_members m JOIN users u ON u.id = m.user_id
+     WHERE m.group_id IN (SELECT my_groups(uid)) AND u.player_id IS NOT NULL
+$$;
+-- Spieler, für die ich Runden erfassen darf: privat (gid NULL) oder in der Gruppe gid
+DROP FUNCTION IF EXISTS enterable_players(int);
+CREATE OR REPLACE FUNCTION enterable_players(uid int, gid int) RETURNS SETOF int LANGUAGE sql STABLE AS $$
+    SELECT my_players(uid)
+    UNION SELECT shared_players(uid, true) WHERE gid IS NULL
+    UNION SELECT gp.player_id FROM group_players(uid) gp WHERE gp.group_id = gid
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -282,7 +298,8 @@ SELECT r.id, r.played_on, r.note,
        array_agg(h.strokes ORDER BY h.hole)       AS strokes,
        r.kind,
        r.tournament_id, r.tournament_round,
-       r.created_by
+       r.created_by,
+       r.group_id
 FROM rounds r
 JOIN players p ON p.id = r.player_id
 JOIN courses c ON c.id = r.course_id
@@ -296,7 +313,8 @@ SELECT h.round_id, h.hole, h.strokes,
        r.course_id, c.name AS course, c.location,
        ch.name AS hole_name,
        r.kind,
-       r.created_by
+       r.created_by,
+       r.group_id
 FROM hole_scores h
 JOIN rounds r  ON r.id = h.round_id
 JOIN players p ON p.id = r.player_id

@@ -93,12 +93,12 @@ async function enter(user) {
   applyUser();
   showTab(currentTab());
   await loadFolders();
-  await Promise.all([loadPlayers(), loadCourses(), loadTournaments()]);
+  await Promise.all([loadPlayers().then(loadSharing), loadCourses(), loadTournaments()]);
   // eigenen Spieler beim Erfassen vorauswählen
   if (me.player_id && !entry.players.length && enterable().some(p => p.id === me.player_id)) entry.players.push(me.player_id);
   renderEntry();
   await loadData();
-  loadSharing(); if (isAdmin()) countRegistrations();
+  if (isAdmin()) countRegistrations();
   if (pendingJoin) offerJoin();
 }
 function applyUser() {

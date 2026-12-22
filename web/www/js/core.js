@@ -10,10 +10,28 @@ async function api(path, opts = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== 'login') showAuth('login');
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Der Server antwortet nicht. Bitte gleich noch einmal versuchen.'), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Der Server antwortet nicht. Bitte gleich noch einmal versuchen.'), { status: res.status, duplicates: data.duplicates });
   return data;
 }
 const post = (path, body) => api(path, { method: 'POST', body }), put = (path, body) => api(path, { method: 'PUT', body }), del = path => api(path, { method: 'DELETE' });
+
+// Runden speichern; meldet der Server gleiche Runden, wird nachgefragt. null: nicht gespeichert
+async function saveRounds(path, body) {
+  try { return await post(path, body); }
+  catch (e) {
+    if (!e.duplicates) throw e;
+    return await askDuplicates(e.duplicates) ? post(path, { ...body, allow_duplicate: true }) : null;
+  }
+}
+function askDuplicates(list) {
+  const one = list.length === 1, d = $('dupDlg');
+  $('dupTitle').textContent = one ? 'Diese Runde gibt es schon' : 'Diese Runden gibt es schon';
+  $('dupList').innerHTML = list.map(r => `<div class="item"><div><b>${esc(r.player)}: ${r.total} Schläge</b><span>${fmtDate(r.played_on)}, ${esc(r.course)}, ${KIND_LABEL[r.kind]}</span><span>${r.same_holes ? 'Jede Bahn ist gleich.' : 'Gleiches Gesamtergebnis, einzelne Bahnen unterscheiden sich.'}</span></div></div>`).join('');
+  $('dupAsk').textContent = one ? 'Möchtest du trotzdem eine weitere Runde speichern?' : 'Möchtest du trotzdem weitere Runden speichern?';
+  $('dupYes').textContent = one ? 'Weitere Runde speichern' : 'Weitere Runden speichern';
+  d.returnValue = ''; d.showModal();
+  return new Promise(done => d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }));
+}
 
 function msg(text, ok, id = 'msg') { const m = $(id); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'err'); }
 const gmsg = text => { $('gmsg').textContent = text || ''; };

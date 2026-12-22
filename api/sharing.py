@@ -1,4 +1,4 @@
-"""Ergebnisse teilen: Gruppen (alle sehen alles und erfassen füreinander) und Freigaben an einzelne Personen.
+"""Ergebnisse teilen: Gruppen (Mitglieder sehen, was dort eingetragen ist, und erfassen füreinander) und Freigaben an einzelne Personen.
 Einladungen und Freigaben wirken erst, wenn die eingeladene Person zustimmt."""
 import secrets
 
@@ -11,7 +11,8 @@ from core import ApiError, current_user, db, hit, hits, limit, opt_int, q, text,
 from ocr import norm
 
 CANDIDATES = 8                # so viele Namen zeigt die Suche nach Spielern
-CONSENT = "In einer Gruppe sehen alle Mitglieder die Ergebnisse der anderen und dürfen füreinander Runden eintragen."
+CONSENT = ("In einer Gruppe sehen alle Mitglieder die Runden, die dort eingetragen werden, und dürfen füreinander eintragen. "
+           "Deine bisherigen und privaten Ergebnisse sieht die Gruppe nicht.")
 
 
 def _my_logins():

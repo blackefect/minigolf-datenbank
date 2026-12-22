@@ -171,6 +171,7 @@
       <div class="entrygrid"><div class="entryside">
       <div class="row">
         <div class="fld"><label>Anlage<select id="course"></select></label><button type="button" class="linkbtn" id="courseMore" data-atlas="course">Andere Anlage suchen</button></div>
+        <div class="fld hidden" id="entryGroupRow"><label>Gruppe<select id="entryGroup"></select></label><small class="muted" id="entryGroupHint"></small></div>
         <div class="fld kindsel">Rundenart<span class="seg" id="kindSel" role="radiogroup" aria-label="Rundenart">
           <button type="button" data-kind="training" role="radio">Training</button><button type="button" data-kind="turnier" role="radio">Turnier</button></span></div>
         <label>Datum<input type="date" id="date"></label>
@@ -213,11 +214,11 @@
     <section id="playerView" class="hidden detail"></section>
     <section id="groupView" class="hidden detail"></section>
     <section><h2>Meine Gruppen</h2>
-      <p class="lead">In einer Gruppe sehen alle Mitglieder die Ergebnisse der anderen und dürfen füreinander Runden eintragen. Außerhalb bleibt alles getrennt.</p>
+      <p class="lead">Eine Gruppe beginnt leer. Alle Mitglieder sehen die Runden, die dort eingetragen werden, und dürfen füreinander eintragen. Jede Runde zählt auch in der Statistik des Spielers. Andere Ergebnisse bleiben privat.</p>
       <div id="groupList" class="items"></div></section>
     <section id="shareIn" class="hidden"><h2>Mit mir geteilt</h2><div id="receivedList" class="items"></div></section>
     <section class="need-member"><h2>Mit einzelnen Personen teilen</h2>
-      <p class="lead">Außerhalb deiner Gruppen sieht niemand deine Ergebnisse, auch nicht in gemeinsamen Turnieren. Hier kannst du sie einer einzelnen Person zeigen.</p>
+      <p class="lead">Was du nicht in einer Gruppe einträgst, sieht niemand außer dir. Hier kannst du alle deine Ergebnisse einer einzelnen Person zeigen.</p>
       <div id="givenList" class="items"></div>
       <form id="shareForm" class="invite"><label>E-Mail-Adresse oder Benutzername<input id="shTo" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><button type="submit" class="ghost">Meine Ergebnisse teilen</button>
         <label class="check"><input type="checkbox" id="shEnter"><span>Darf auch Runden für mich eintragen</span></label></form></section>
@@ -290,6 +291,15 @@
 
 <dialog id="roundDlg" class="wide" aria-label="Runde"><div id="roundBody"></div></dialog>
 
+<dialog id="dupDlg" aria-labelledby="dupTitle">
+  <form method="dialog">
+    <h2 id="dupTitle"></h2>
+    <div id="dupList" class="items"></div>
+    <p id="dupAsk"></p>
+    <div class="actions"><button value="no" class="ghost">Nicht speichern</button><button value="yes" id="dupYes"></button></div>
+  </form>
+</dialog>
+
 <dialog id="courseDlg">
   <form id="courseForm">
     <h2>Anlage anlegen</h2>
@@ -346,6 +356,7 @@
       <label>Bis<input type="date" id="tEnd" title="Nur bei mehrtägigen Turnieren"></label>
       <label>Runden<input type="number" id="tRounds" min="1" max="10" value="2" style="width:70px" required></label>
     </div>
+    <div class="row hidden" id="tGroupRow"><div class="fld grow"><label>Gruppe<select id="tGroup"></select></label><small class="muted" id="tGroupHint"></small></div></div>
     <div id="tPlayersBox"><h3>Teilnehmer <span class="muted" id="tCount"></span></h3>
     <div class="pchips" id="tPlayers"></div></div>
     <div id="tRoundsByWrap" class="hidden">
@@ -394,11 +405,12 @@
         <label>Bis<input type="date" id="impTEnd" title="Nur bei mehrtägigen Turnieren"></label>
         <div class="fld" style="flex:2;min-width:200px"><label>Anlage<select id="impTCourse"></select></label><button type="button" class="linkbtn" data-atlas="impTCourse">Andere Anlage suchen</button></div>
         <label>Runden<input type="number" id="impTRounds" min="1" max="10" value="1" style="width:70px"></label>
+        <label id="impTGroupRow" style="flex:1;min-width:200px">Gruppe<select id="impTGroup"></select></label>
       </div>
     </div>
     <div id="impBulk" class="hidden">
       <h3>Spieler übernehmen <span class="muted" id="impBulkCount"></span></h3>
-      <p class="muted" style="margin:0 0 10px">Übernehmen kannst du deine eigenen Ergebnisse und die deiner Gruppenmitglieder.</p>
+      <p class="muted" style="margin:0 0 10px">Übernehmen kannst du deine eigenen Ergebnisse und, wenn das Turnier zu einer Gruppe gehört, die ihrer Mitglieder.</p>
       <div class="row" style="align-items:flex-end">
         <label style="flex:1;min-width:180px">Suchen<input type="search" id="impBulkSearch" placeholder="Name oder Verein" autocomplete="off"></label>
         <label>Klasse<select id="impBulkClass"></select></label>
@@ -470,14 +482,14 @@
   <div class="msg" id="inviteMsg"></div>
   <div id="invHits" class="items"></div>
   <div id="invOpen" class="items"></div>
-  <p class="hint">Mitglied wird erst, wer die Einladung annimmt. Ab dann seht ihr gegenseitig eure Ergebnisse. Alternativ gibst du den Einladungslink weiter, etwa an jemanden ohne E-Mail-Adresse.</p>
+  <p class="hint">Mitglied wird erst, wer die Einladung annimmt. Ab dann seht ihr alle Runden, die in der Gruppe eingetragen sind. Alternativ gibst du den Einladungslink weiter, etwa an jemanden ohne E-Mail-Adresse.</p>
   <div class="actions"><button type="button" class="del" data-gact="renew">Link erneuern</button><button type="button" class="ghost" data-gact="copy">Einladungslink kopieren</button><button type="button" data-close>Fertig</button></div>
 </dialog>
 
 <dialog id="joinDlg">
   <form id="joinForm">
     <h2>Gruppe beitreten</h2>
-    <p>Du wurdest in die Gruppe <b id="joinName"></b> eingeladen. Alle Mitglieder sehen dort gegenseitig ihre Ergebnisse, auch deine bisherigen, und dürfen füreinander Runden eintragen. Du kannst jederzeit wieder austreten.</p>
+    <p>Du wurdest in die Gruppe <b id="joinName"></b> eingeladen. Alle Mitglieder sehen die Runden, die dort eingetragen werden, und dürfen füreinander eintragen. Deine bisherigen Ergebnisse bleiben privat. Du kannst jederzeit wieder austreten.</p>
     <div class="msg" id="joinMsg"></div>
     <div class="actions"><button type="button" class="ghost" data-close>Nicht beitreten</button><button type="submit">Beitreten</button></div>
   </form>

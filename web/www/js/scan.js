@@ -18,7 +18,7 @@ function photoToJpeg(blob, size = 2200) {
 // Spieler, denen eine Spalte zugeordnet werden kann (bei Turnieren nur Teilnehmer mit offener Runde)
 function scanPlayers() {
   const t = entryTour(), n = t && entry.tournament.round;
-  return t ? enterable().filter(p => t.enter_ids.includes(p.id) && tourNeed(t, p.id) >= n && !tourDone(t, p.id, n)) : enterable();
+  return t ? entryChoice().filter(p => t.enter_ids.includes(p.id) && tourNeed(t, p.id) >= n && !tourDone(t, p.id, n)) : entryChoice();
 }
 $('scanOpen').addEventListener('click', () => {
   if (!entryCourse()) return msg('Bitte zuerst die Anlage wählen.');

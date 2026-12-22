@@ -3,8 +3,9 @@
 Web-App zum Erfassen und Auswerten von Minigolf-Ergebnissen: Runden Bahn für Bahn, Turniere, Statistik und Diagramme.
 
 - Anmeldung mit E-Mail-Adresse oder, ohne E-Mail, mit Benutzername; ein Konto ist ein Spieler, und jeder sieht zunächst nur die eigenen Ergebnisse
-- Gruppen: vorhandene Spieler nach Namen oder per E-Mail einladen; wer annimmt, teilt seine Ergebnisse mit den Mitgliedern, und alle dürfen füreinander Runden eintragen
-- Strikte Trennung: Fremde Ergebnisse sieht nur, wer in derselben Gruppe ist oder eine persönliche Freigabe bekommen hat, auch in gemeinsamen Turnieren und als Admin
+- Gruppen: vorhandene Spieler nach Namen oder per E-Mail einladen. Eine Gruppe beginnt leer; Runden und Turniere, die dort eingetragen werden, sehen alle Mitglieder, und alle dürfen füreinander eintragen. Jede Runde gehört dem Spieler und zählt auch in seiner eigenen Statistik; frühere und private Ergebnisse bleiben verborgen
+- Strikte Trennung: Fremde Ergebnisse sieht nur, wer in der Gruppe ist, in der sie eingetragen wurden, oder eine persönliche Freigabe bekommen hat, auch in gemeinsamen Turnieren und als Admin
+- Dopplungsschutz: Gibt es für einen Spieler am selben Tag auf derselben Anlage schon eine Runde mit demselben Ergebnis, fragt die App vor dem Speichern nach. Innerhalb eines Turniers zählt nur eine Bahn für Bahn gleiche Runde
 - Turniere legt jeder für sich selbst oder mit Gruppenmitgliedern an
 - Anlagen aus dem [Minigolf-Atlas](https://www.minigolfsport.de/anlagenfinder.php) des Deutschen Minigolfsport Verbandes sind ohne Anlegen direkt wählbar
 - Spielzettel fotografieren: Handschrifterkennung läuft lokal auf dem Server

@@ -12,7 +12,7 @@ import handwriting
 import linkimport
 import ocr
 from core import ApiError, db, limit, q, text, uid
-from rounds import TOUR_VISIBLE, check_enterable, check_strokes, insert_round, me
+from rounds import TOUR_VISIBLE, ask_duplicates, check_enterable, check_strokes, find_duplicates, insert_round, me, own_group
 from tournaments import player_round_limit, tournament_fields
 
 MAX_IMAGE = 15 * 1024 * 1024
@@ -61,7 +61,9 @@ def _recognize(fn, *args):
 
 
 def _known_players():
-    return q("SELECT id, name FROM players WHERE id IN (SELECT enterable_players(%s)) ORDER BY id", (uid(),))
+    """Spieler, für die ich privat oder in einer meiner Gruppen erfassen darf."""
+    return q("SELECT id, name FROM players WHERE id IN (SELECT enterable_players(%s, NULL) UNION SELECT player_id FROM group_players(%s)) ORDER BY id",
+             (uid(), uid()))
 
 
 def read_screenshot(body):
@@ -88,22 +90,23 @@ def parse_rounds(body):
     return rounds
 
 
-def _import_player(conn, body):
+def _import_player(conn, body, gid):
     try:
         pid = int(body.get("player_id"))
     except (TypeError, ValueError):
         raise ApiError(400, "Bitte einen Spieler auswählen")
-    check_enterable(conn, [pid])
+    check_enterable(conn, [pid], gid)
     return conn.execute("SELECT id, name FROM players WHERE id=%s", (pid,)).fetchone()
 
 
 def import_rounds(conn, tid, body, rounds):
-    """Runden eines Spielers in ein Turnier schreiben (innerhalb der Transaktion conn); bei Bedarf wird er Teilnehmer."""
+    """Runden eines Spielers in ein Turnier schreiben (innerhalb der Transaktion conn); bei Bedarf wird er Teilnehmer.
+    Schon vorhandene gleiche Runden stehen in duplicates; ob gespeichert wird, entscheidet der Aufrufer mit ask_duplicates()."""
     t = conn.execute(f"SELECT t.*, c.holes FROM tournaments t JOIN courses c ON c.id = t.course_id "
-                     f"WHERE t.id=%s AND {TOUR_VISIBLE} FOR UPDATE OF t", (tid, *me(2))).fetchone()
+                     f"WHERE t.id=%s AND {TOUR_VISIBLE} FOR UPDATE OF t", (tid, *me(TOUR_VISIBLE))).fetchone()
     if not t:
         raise ApiError(404, "Turnier nicht gefunden")
-    p = _import_player(conn, body)
+    p = _import_player(conn, body, t["group_id"])
     for n, strokes in rounds:
         if not 1 <= n <= t["round_count"]:
             raise ApiError(400, f"Das Turnier hat {t['round_count']} Runde(n)")
@@ -122,10 +125,11 @@ def import_rounds(conn, tid, body, rounds):
         raise ApiError(403, f"{p['name']} nimmt nicht teil. Neue Teilnehmer trägt ein, wer das Turnier angelegt hat.")
     conn.execute("INSERT INTO tournament_players(tournament_id, player_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
                  (tid, p["id"]))
+    duplicates = find_duplicates(conn, [(p["id"], strokes) for _, strokes in rounds], t["course_id"], t["played_on"], tid)
     for n, strokes in sorted(rounds):
-        insert_round(conn, p["id"], t["course_id"], t["played_on"], strokes, "turnier", None, tid, n)
+        insert_round(conn, p["id"], t["course_id"], t["played_on"], strokes, "turnier", None, tid, n, t["group_id"])
     return {"tournament_id": tid, "tournament": t["name"], "player_id": p["id"], "player": p["name"],
-            "rounds": [n for n, _ in sorted(rounds)]}
+            "rounds": [n for n, _ in sorted(rounds)], "duplicates": duplicates}
 
 
 def import_result(body):
@@ -133,7 +137,9 @@ def import_result(body):
     bei Bedarf samt neuer Anlage (nur Admin)."""
     rounds = parse_rounds(body)
     with db() as conn:
-        return import_rounds(conn, import_target(conn, body), body, rounds)
+        r = import_rounds(conn, import_target(conn, body), body, rounds)
+        ask_duplicates(r.pop("duplicates"), body)
+    return r
 
 
 def import_target(conn, body):
@@ -161,9 +167,9 @@ def import_target(conn, body):
     name, played_on, end_on, course_id, round_count, _, note = tournament_fields({**nt, "player_ids": [0]})
     if not conn.execute("SELECT 1 FROM courses WHERE id=%s", (course_id,)).fetchone():
         raise ApiError(400, "Anlage nicht gefunden")
-    return conn.execute("INSERT INTO tournaments(name, played_on, end_on, course_id, round_count, note, created_by) "
-                       "VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
-                       (name, played_on, end_on, course_id, round_count, note, uid())).fetchone()["id"]
+    return conn.execute("INSERT INTO tournaments(name, played_on, end_on, course_id, round_count, note, group_id, created_by) "
+                       "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                       (name, played_on, end_on, course_id, round_count, note, own_group(conn, nt.get("group_id")), uid())).fetchone()["id"]
 
 
 def name_tokens(s):
@@ -217,7 +223,7 @@ def match_tournament(res, course_id):
     # Turnier: gleicher Name, sonst gleiche Anlage mit nächstem Datum (höchstens 45 Tage Abstand)
     tournament_id = None
     ts = q("SELECT t.id, t.name, t.played_on, t.course_id, c.holes FROM tournaments t JOIN courses c ON c.id=t.course_id "
-           f"WHERE {TOUR_VISIBLE}", me(2))
+           f"WHERE {TOUR_VISIBLE}", me(TOUR_VISIBLE))
     exact = [t for t in ts if ocr.norm(t["name"]).split() == ocr.norm(res["tournament"]).split()]
     if exact:
         tournament_id = exact[0]["id"]
@@ -263,14 +269,14 @@ def import_bulk(body):
     if bad:
         raise ApiError(502, f"Einzelergebnis nicht lesbar für: {', '.join(bad[:5])}{' …' if len(bad) > 5 else ''}")
     cut = bool(body.get("cut"))
-    out, skipped = [], []
+    out, skipped, duplicates = [], [], []
     with db() as conn:
         tid = import_target(conn, body)
-        t = conn.execute("SELECT * FROM tournaments WHERE id=%s", (tid,)).fetchone()
+        t = conn.execute(f"SELECT t.* FROM tournaments t WHERE t.id=%s AND {TOUR_VISIBLE}", (tid, *me(TOUR_VISIBLE))).fetchone()
         if not t:
             raise ApiError(404, "Turnier nicht gefunden")
         for pick, page in zip(picks, pages):
-            label, who = page["player"], _import_player(conn, pick)
+            label, who = page["player"], _import_player(conn, pick, t["group_id"])
             done = {r["tournament_round"] for r in conn.execute(
                 "SELECT tournament_round FROM rounds WHERE tournament_id=%s AND player_id=%s", (tid, who["id"]))}
             rounds = [(r["round"], r["strokes"]) for r in page["rounds"] if r["round"] not in done]
@@ -287,4 +293,6 @@ def import_bulk(body):
                 conn.execute("UPDATE tournament_players SET round_count=%s WHERE tournament_id=%s AND player_id=%s",
                              (len(played), tid, r["player_id"]))
             out.append({"player": r["player"], "rounds": r["rounds"]})
+            duplicates += r["duplicates"]
+        ask_duplicates(duplicates, body)
     return {"tournament_id": tid, "tournament": t["name"], "imported": out, "skipped": skipped}

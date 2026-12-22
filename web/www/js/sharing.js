@@ -1,13 +1,14 @@
-// Gruppen (gebündelte Ergebnisse, gegenseitig erfassen) und Freigaben an einzelne Personen
-let sharing = { given: [], received: [], groups: [], invited: [] };
+// Gruppen (gemeinsam eingetragene Runden) und Freigaben an einzelne Personen
+let sharing = { given: [], received: [], groups: [], invited: [] }, sharingLoaded = false;
 let groupSel = null, groupSeq = 0, groupAll = false;
 async function loadSharing() {
-  try { sharing = await api('sharing'); } catch (e) { return msg(e.message, false, 'shareMsg'); }
-  // inzwischen beigetretene Mitglieder auch beim Erfassen und unter „Spieler“ anbieten
-  if (sharing.groups.some(g => g.members.some(m => m.player_id && !allPlayers.some(p => p.id === m.player_id)))) await loadPlayers();
+  try { sharing = await api('sharing'); sharingLoaded = true; } catch (e) { return msg(e.message, false, 'shareMsg'); }
+  // inzwischen beigetretene Mitglieder auch beim Erfassen anbieten
+  if (sharing.groups.some(g => g.members.some(m => m.player_id && !allPlayers.some(p => p.id === m.player_id && p.group_ids.includes(g.id))))) await loadPlayers();
+  else renderEntry();
   renderGroupList(); showShareCount();
   $('inviteIn').classList.toggle('hidden', !sharing.invited.length);
-  $('inviteList').innerHTML = sharing.invited.map(i => `<div class="item"><div><b>${esc(i.name)}</b><span>${esc(i.from)} lädt dich ein. Alle Mitglieder sehen dann gegenseitig ihre Ergebnisse, auch deine bisherigen, und dürfen füreinander Runden eintragen.</span></div>
+  $('inviteList').innerHTML = sharing.invited.map(i => `<div class="item"><div><b>${esc(i.name)}</b><span>${esc(i.from)} lädt dich ein. Alle Mitglieder sehen die Runden, die in der Gruppe eingetragen werden, und dürfen füreinander eintragen. Deine bisherigen Ergebnisse bleiben privat.</span></div>
     <div class="acts"><button type="button" data-iact="accept" data-id="${i.id}">Annehmen</button><button type="button" class="ghost" data-iact="drop" data-id="${i.id}">Ablehnen</button></div></div>`).join('');
   $('shareIn').classList.toggle('hidden', !sharing.received.length);
   $('receivedList').innerHTML = sharing.received.map(s => `<div class="item"><div><b>${esc(s.from)}</b><span>${s.active ? 'zeigt dir die eigenen Ergebnisse' : `${esc(s.from_login)} möchte dir die eigenen Ergebnisse zeigen`}${s.can_enter ? ', du darfst auch Runden eintragen' : ''}</span></div>
@@ -36,7 +37,7 @@ function renderGroupList() {
 $('groupList').addEventListener('click', e => { const b = e.target.closest('[data-gid]'); if (b) { $('shareMsg').textContent = ''; groupAll = false; groupSel = +b.dataset.gid; if (playerSel) closePlayer(); showGroup(groupSel); } });
 function closeGroup() { groupSel = null; $('groupView').classList.add('hidden'); showFilters(); renderGroupList(); }
 
-// Ergebnisse aller Mitglieder gebündelt; die Filter oben gelten auch hier
+// Runden, die in der Gruppe eingetragen sind; die Filter oben gelten auch hier
 async function showGroup(id, quiet) {
   const g = sharing.groups.find(x => x.id === id); if (!g) return closeGroup();
   groupSel = id; showFilters(); renderGroupList();
@@ -46,36 +47,34 @@ async function showGroup(id, quiet) {
   if (seq !== groupSeq || groupSel !== id) return;
   const s = st.summary, by = Object.fromEntries(st.players.map(p => [p.player_id, p]));
   const board = g.members.map(m => ({ m, p: by[m.player_id] })).sort((a, b) => !a.p - !b.p || (a.p ? a.p.avg_hole - b.p.avg_hole : 0) || a.m.name.localeCompare(b.m.name, 'de'));
-  const shown = groupAll ? rs.length : 10;
+  const shown = groupAll ? rs.length : 10, empty = !s.rounds && !filterActive();
   $('groupView').innerHTML = `<h2>${esc(g.name)}</h2>
     <div class="meta">${g.members.length} ${g.members.length === 1 ? 'Mitglied' : 'Mitglieder'}${g.invites.length ? ` · ${g.invites.length} offene ${g.invites.length === 1 ? 'Einladung' : 'Einladungen'}` : ''}${periodNote('team')}</div>
     <div class="tour-actions">
-      <button type="button" class="need-member" data-gact="enter">Runde eintragen</button>
+      <button type="button" class="need-member" data-gact="enter">Runde eintragen</button><button type="button" class="ghost need-member" data-gact="tour">Turnier anlegen</button>
       ${g.is_owner ? '<button type="button" class="ghost" data-gact="invite">Mitspieler einladen</button><button type="button" class="ghost" data-gact="rename">Umbenennen</button><button type="button" class="ghost" data-gact="delete">Auflösen</button>' : '<button type="button" class="ghost" data-gact="leave">Austreten</button>'}
       <button type="button" class="ghost" data-gact="close">Schließen</button>
     </div>` +
-    tilesHtml([[num(s.rounds), 'Runden', `${num(s.holes)} Bahnen gespielt`], [num(s.rounds_tr), 'Training', s.rounds_tr ? `Ø ${num(s.avg_hole_tr, 2)} je Bahn` : ''],
-      [num(s.rounds_tu), 'Turnier', s.rounds_tu ? `Ø ${num(s.avg_hole_tu, 2)} je Bahn` : ''], [num(s.aces), 'Asse', s.rounds ? 'Ass-Quote ' + pct(s.ace_rate) : '']]) +
-    `<h3>Mitglieder im Vergleich</h3><div class="scroll"><table class="pick">${table(['Mitglied', '#Runden', '#Schnitt/Bahn', '#Training Ø/Bahn', '#Turnier Ø/Bahn', '#Asse', '#Ass-Quote', 'Zuletzt', ''], board.map(({ m, p }) =>
+    (empty ? '<p class="lead">Noch keine Runde in dieser Gruppe. Was ihr ab jetzt hier eintragt, sehen alle Mitglieder, und es zählt auch in der Statistik jedes Spielers. Frühere und private Ergebnisse erscheinen hier nicht.</p>'
+      : tilesHtml([[num(s.rounds), 'Runden', `${num(s.holes)} Bahnen gespielt`], [num(s.rounds_tr), 'Training', s.rounds_tr ? `Ø ${num(s.avg_hole_tr, 2)} je Bahn` : ''],
+      [num(s.rounds_tu), 'Turnier', s.rounds_tu ? `Ø ${num(s.avg_hole_tu, 2)} je Bahn` : ''], [num(s.aces), 'Asse', s.rounds ? 'Ass-Quote ' + pct(s.ace_rate) : '']])) +
+    `<h3>${empty ? 'Mitglieder' : 'Mitglieder im Vergleich'}</h3><div class="scroll"><table class="pick">${table(['Mitglied', ...(empty ? [] : ['#Runden', '#Schnitt/Bahn', '#Training Ø/Bahn', '#Turnier Ø/Bahn', '#Asse', '#Ass-Quote', 'Zuletzt']), ''], board.map(({ m, p }) =>
       `<tr ${p ? `data-gpid="${m.player_id}"` : ''}><td>${esc(m.name)}${m.is_me ? '<span class="tag gold">Du</span>' : ''}${m.is_owner ? '<span class="tag">Leitung</span>' : ''}</td>` +
       (p ? `<td class="num">${p.rounds}</td><td class="num"><b>${num(p.avg_hole, 2)}</b></td>${kindCell(p.avg_hole_tr, p.rounds_tr)}${kindCell(p.avg_hole_tu, p.rounds_tu, 'tu')}<td class="num">${p.aces}</td><td class="num">${pct(p.ace_rate)}</td><td>${fmtDate(p.last)}</td>`
-         : `<td colspan="7" class="muted">${m.player_id ? 'keine Runden in dieser Auswahl' : 'spielt nicht mit'}</td>`) +
-      `<td class="act">${g.is_owner && !m.is_me ? `<button type="button" class="danger" data-gact="kick" data-uid="${m.user_id}" data-name="${esc(m.name)}">Entfernen</button>` : ''}</td></tr>`))}</table></div>
+         : empty ? '' : `<td colspan="7" class="muted">${m.player_id ? 'keine Runden in dieser Auswahl' : 'spielt nicht mit'}</td>`) +
+      `<td class="act">${g.is_owner && !m.is_me ? `<button type="button" class="danger" data-gact="kick" data-uid="${m.user_id}" data-name="${esc(m.name)}">Entfernen</button>` : ''}</td></tr>`))}</table></div>` + (empty ? '' : `
     <div class="vchart" id="gvRounds" style="margin-top:16px"></div>
     <h3>Rekorde der Gruppe</h3><div class="scroll">${recordsTable(st.course_records, true)}</div>
     <h3>Letzte Runden</h3><div class="scroll">${recentTable(rs, 'both', shown)}</div>
-    ${rs.length > shown ? `<button type="button" class="linkbtn" data-gact="all">Alle ${rs.length} Runden anzeigen</button>` : ''}`;
+    ${rs.length > shown ? `<button type="button" class="linkbtn" data-gact="all">Alle ${rs.length} Runden anzeigen</button>` : ''}`);
   $('groupView').classList.toggle('hidden', !!playerSel);
   if (st.timeline.length) mountChart($('gvRounds'), roundsChartSpec(st, { sub: `je ${GROUP_LABEL[st.group]}`, height: 170 }));
   if (!quiet) $('groupView').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
-// Runde für die Gruppe: Mitglieder sind schon ausgewählt (große Gruppen nur ich selbst)
 function enterForGroup(g) {
   if (entry.players.some(hasScores) && !confirm('Unter „Runde erfassen“ sind noch nicht gespeicherte Schläge. Verwerfen?')) return;
-  const ids = g.members.map(m => m.player_id).filter(id => enterable().some(p => p.id === id));
   entry.scores = {}; delete entry.hole; entry.tournament = null;
-  entry.players = ids.length <= 6 ? ids : ids.filter(id => id === me.player_id);
-  renderEntry(); showTab('entry');
+  setEntryGroup(g.id); renderEntry(); showTab('entry');
 }
 // --- Mitspieler einladen: vorhandene Spieler nach Namen suchen oder E-Mail-Adresse eingeben ---
 const openGroupData = () => sharing.groups.find(x => x.id === groupSel);
@@ -136,12 +135,13 @@ $('groupView').addEventListener('click', shareTry(async e => {
   const a = b.dataset.gact;
   if (a === 'close') return closeGroup();
   if (a === 'enter') return enterForGroup(g);
+  if (a === 'tour') { showTab('tournaments'); return openTour(null, g.id); }
   if (a === 'invite') return openInvite();
   if (a === 'all') { groupAll = true; return showGroup(g.id, true); }
   if (a === 'rename') { $('groupDlg').dataset.id = g.id; $('groupDlgTitle').textContent = 'Gruppe umbenennen'; $('grName').value = g.name; return openDlg('groupDlg', 'grName'); }
-  if (a === 'delete' && confirm(`Gruppe „${g.name}“ auflösen? Die Ergebnisse bleiben bei den einzelnen Spielern.`)) { await del('groups/' + g.id); closeGroup(); return sharingChanged('Gruppe aufgelöst.'); }
-  if (a === 'leave' && confirm(`Aus „${g.name}“ austreten?`)) { await del(`groups/${g.id}/members/${me.id}`); closeGroup(); return sharingChanged('Du bist ausgetreten.'); }
-  if (a === 'kick' && confirm(`${b.dataset.name} aus der Gruppe entfernen?`)) { await del(`groups/${g.id}/members/${b.dataset.uid}`); return sharingChanged(`${b.dataset.name} wurde entfernt.`); }
+  if (a === 'delete' && confirm(`Gruppe „${g.name}“ auflösen? Die Runden bleiben bei den einzelnen Spielern, die anderen sehen sie dann nicht mehr.`)) { await del('groups/' + g.id); closeGroup(); return sharingChanged('Gruppe aufgelöst.'); }
+  if (a === 'leave' && confirm(`Aus „${g.name}“ austreten? Deine Runden behältst du, die Gruppe sieht sie dann nicht mehr.`)) { await del(`groups/${g.id}/members/${me.id}`); closeGroup(); return sharingChanged('Du bist ausgetreten.'); }
+  if (a === 'kick' && confirm(`${b.dataset.name} aus der Gruppe entfernen? Die Runden dieser Person sind dann hier nicht mehr zu sehen.`)) { await del(`groups/${g.id}/members/${b.dataset.uid}`); return sharingChanged(`${b.dataset.name} wurde entfernt.`); }
 }));
 $('openGroup').addEventListener('click', () => { $('groupDlg').dataset.id = ''; $('groupDlgTitle').textContent = 'Gruppe gründen'; $('grName').value = ''; openDlg('groupDlg', 'grName'); });
 $('groupForm').addEventListener('submit', async e => {

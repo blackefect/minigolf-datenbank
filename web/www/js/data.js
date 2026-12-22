@@ -4,7 +4,9 @@ async function loadPlayers() {
   entry.players = entry.players.filter(id => allPlayers.some(p => p.id === id));
   renderEntry();
 }
-const enterable = () => allPlayers.filter(p => p.can_enter);          // für diese Spieler darf ich Runden erfassen
+// für diese Spieler darf ich Runden erfassen: in einer Gruppe für ihre Mitglieder, sonst für mich und wer es mir erlaubt hat
+const enterable = gid => allPlayers.filter(p => gid ? p.group_ids.includes(gid) : p.can_enter);
+const groupOptions = () => '<option value="">Ohne Gruppe, nur für mich</option>' + sharing.groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
 async function loadCourses(selectId) {
   courses = await api('courses');
   const opt = c => `<option value="${c.id}">${esc(c.name)}${c.location ? ' (' + esc(c.location) + ')' : ''} · ${c.holes} Bahnen</option>`;

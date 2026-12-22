@@ -47,7 +47,7 @@ function renderTourTable() {
   $('tourCount').textContent = tournaments.length ? tournaments.length + ' Turniere' : '';
   $('tourTable').innerHTML = table(['Datum', 'Turnier', 'Anlage', '#Runden', '#Teilnehmer', 'Erfasst', 'Führung', 'Status'], tournaments.map(t => {
     const need = t.required;
-    return `<tr data-tid="${t.id}" class="${t.id === tourSel ? 'sel' : ''}"><td style="white-space:nowrap">${tourSpan(t)}</td><td><b>${esc(t.name)}</b></td><td>${courseName(t.course, t.location)}</td>
+    return `<tr data-tid="${t.id}" class="${t.id === tourSel ? 'sel' : ''}"><td style="white-space:nowrap">${tourSpan(t)}</td><td><b>${esc(t.name)}</b>${t.group_name ? `<span class="tag">${esc(t.group_name)}</span>` : ''}</td><td>${courseName(t.course, t.location)}</td>
       <td class="num">${t.round_count}</td><td class="num">${t.player_ids.length + t.hidden}</td><td>${t.entered} / ${need}</td>
       <td>${t.leader ? `${esc(t.leader)} <span class="muted">${t.leader_total}</span>` : '–'}</td>
       <td>${tourComplete(t) ? '<span class="status done">Abgeschlossen</span>' : t.entered ? '<span class="status run">Läuft</span>' : '<span class="status">Geplant</span>'}</td></tr>`;
@@ -66,7 +66,7 @@ async function showTournament(id) {
     `<td class="num"><b>${x.played ? x.total : '–'}</b>${x.played && x.played < x.required ? `<span class="sub">${x.played} von ${x.required}</span>` : x.required < n ? `<span class="sub">${x.required} Runden</span>` : ''}</td><td class="num">${x.aces}</td>
      <td class="num">${x.played ? num(x.total / (x.played * t.holes), 2) : '–'}</td></tr>`).join('');
   $('tourDetail').innerHTML = `<h2>${esc(t.name)}</h2>
-    <div class="meta">${tourSpan(t)}${t.end_on ? ` (${Math.round((new Date(t.end_on) - new Date(t.played_on)) / 864e5) + 1} Tage)` : ''} · ${esc(t.course)}${t.location ? ' (' + esc(t.location) + ')' : ''} · ${n} ${n === 1 ? 'Runde' : 'Runden'} · ${t.player_ids.length + t.hidden} Teilnehmer${t.note ? ' · ' + esc(t.note) : ''}</div>
+    <div class="meta">${tourSpan(t)}${t.end_on ? ` (${Math.round((new Date(t.end_on) - new Date(t.played_on)) / 864e5) + 1} Tage)` : ''} · ${esc(t.course)}${t.location ? ' (' + esc(t.location) + ')' : ''} · ${n} ${n === 1 ? 'Runde' : 'Runden'} · ${t.player_ids.length + t.hidden} Teilnehmer${t.group_name ? ` · Gruppe ${esc(t.group_name)}` : ''}${t.note ? ' · ' + esc(t.note) : ''}</div>
     <div class="tour-actions">
       ${next ? `${t.enter_ids.length ? `<button type="button" class="need-member" data-tact="enter" data-round="${next}">Runde ${next} erfassen</button>` : ''}` : '<span class="status done" style="align-self:center">Alle Runden erfasst</span>'}
       <button type="button" class="ghost need-member" data-tact="import">Ergebnis importieren</button>
@@ -74,7 +74,7 @@ async function showTournament(id) {
       <button type="button" class="ghost" data-tact="close">Schließen</button>
     </div>
     <div class="scroll"><table class="stand"><tr><th class="num">Platz</th><th>Spieler</th>${rs.map(r => `<th class="r">R${r}${t.end_on && roundDates(r) ? `<span class="sub">${roundDates(r)}</span>` : ''}</th>`).join('')}<th class="num">Gesamt</th><th class="num">Asse</th><th class="num">Ø/Bahn</th></tr>${rows}</table></div>
-    ${t.hidden ? `<p class="hint">${t.hidden === 1 ? 'Ein weiterer Teilnehmer ist' : `${t.hidden} weitere Teilnehmer sind`} hier nicht zu sehen: Ergebnisse zeigen sich nur Mitglieder derselben Gruppe. Der Platz gilt im ganzen Teilnehmerfeld.</p>` : ''}
+    ${t.hidden ? `<p class="hint">${t.hidden === 1 ? 'Ein weiterer Teilnehmer ist' : `${t.hidden} weitere Teilnehmer sind`} hier nicht zu sehen. Ergebnisse anderer siehst du nur in Turnieren, die in einer deiner Gruppen angelegt sind. Der Platz gilt im ganzen Teilnehmerfeld.</p>` : ''}
     <div class="vhead hidden" id="tourHlWrap" style="margin-top:18px"><span>Hervorheben</span><select id="tourHl" aria-label="Spieler hervorheben" style="font-size:13px"></select></div>
     <div class="vchart" id="tourRoundChart"></div>`;
   $('tourDetail').classList.remove('hidden');
@@ -142,11 +142,12 @@ $('tourDetail').addEventListener('click', async e => {
 let tPick = new Set(), tourChoice = [];
 function renderTourPlayers() {
   const t = tournaments.find(t => t.id == $('tourDlg').dataset.id), inT = t?.player_ids || [];
-  // auswählbar: ich selbst, Gruppenmitglieder und bisherige Teilnehmer
-  tourChoice = [...enterable(), ...inT.filter(id => !enterable().some(p => p.id === id)).map(id => ({ id, name: t.names[id] }))];
+  // auswählbar: ich selbst, Mitglieder der gewählten Gruppe und bisherige Teilnehmer
+  const own = enterable(+$('tGroup').value || null);
+  tourChoice = [...own, ...inT.filter(id => !own.some(p => p.id === id)).map(id => ({ id, name: t.names[id] }))];
   const used = new Set((t?.done || []).map(d => +d.split(':')[0]));
   $('tPlayers').innerHTML = tourChoice.map(p => `<button type="button" data-pid="${p.id}" class="${tPick.has(p.id) ? 'on' : ''}" ${used.has(p.id) ? 'disabled title="Hat bereits Ergebnisse"' : ''}>${esc(p.name)}</button>`).join('')
-    || '<span class="muted">Mit diesem Konto ist kein Spieler verknüpft. Turniere legt an, wer selbst spielt oder mit anderen in einer Gruppe ist.</span>';
+    || '<span class="muted">Mit diesem Konto ist kein Spieler verknüpft. Wähle oben eine Gruppe, um für ihre Mitglieder ein Turnier anzulegen.</span>';
   $('tPlayersBox').classList.toggle('hidden', tourChoice.length === 1 && tPick.has(tourChoice[0].id));   // nur ich selbst: nichts auszuwählen
   $('tCount').textContent = tPick.size ? `${tPick.size} ausgewählt` : '';
   renderTourRoundsBy();
@@ -160,7 +161,14 @@ function renderTourRoundsBy() {
 }
 $('tRoundsBy').addEventListener('input', e => { const i = e.target.closest('[data-rp]'); if (i) tRoundsBy[i.dataset.rp] = +i.value || null; });
 $('tRounds').addEventListener('input', renderTourRoundsBy);
-function openTour(t) {
+function tourGroupHint() {
+  $('tGroupHint').textContent = $('tourDlg').dataset.id ? 'Die Gruppe steht seit dem Anlegen fest.' : $('tGroup').value ? 'Alle Mitglieder sehen das Turnier und dürfen Runden eintragen.' : 'Nur du siehst das Turnier.';
+}
+$('tGroup').addEventListener('change', () => {
+  const ids = enterable(+$('tGroup').value || null).map(p => p.id);
+  tPick = new Set([...tPick].filter(id => ids.includes(id))); tourGroupHint(); renderTourPlayers();
+});
+function openTour(t, gid) {
   $('tourMsg').textContent = '';
   $('tourDlg').dataset.id = t ? t.id : '';
   $('tourDlgTitle').textContent = t ? 'Turnier bearbeiten' : 'Turnier anlegen';
@@ -169,6 +177,8 @@ function openTour(t) {
   $('tCourse').value = t?.course_id || entry.course || courses[0]?.id || '';
   $('tCourse').disabled = !!t?.entered; $('tCourseMore').classList.toggle('hidden', !!t?.entered);
   $('tRounds').value = t?.round_count || 2; $('tNote').value = t?.note || '';
+  $('tGroupRow').classList.toggle('hidden', t ? !t.group_id : !sharing.groups.length);
+  $('tGroup').innerHTML = groupOptions(); $('tGroup').value = (t ? t.group_id : gid) || ''; $('tGroup').disabled = !!t; tourGroupHint();
   tPick = new Set(t ? t.player_ids : (me.player_id ? [me.player_id] : []));
   tRoundsBy = { ...(t?.player_rounds || {}) };
   renderTourPlayers();
@@ -184,7 +194,7 @@ $('tourForm').addEventListener('submit', async e => {
   const id = $('tourDlg').dataset.id;
   if ($('tEnd').value && $('tEnd').value < $('tDate').value) return msg('Das Enddatum liegt vor dem Startdatum.', false, 'tourDlgMsg');
   const body = { name: $('tName').value, played_on: $('tDate').value, end_on: $('tEnd').value || null, course_id: +$('tCourse').value, round_count: +$('tRounds').value,
-                 note: $('tNote').value, player_ids: [...tPick],
+                 group_id: +$('tGroup').value || null, note: $('tNote').value, player_ids: [...tPick],
                  player_rounds: Object.fromEntries([...tPick].map(pid => [pid, tRoundsBy[pid] || null])) };
   const bad = Object.values(body.player_rounds).some(v => v != null && (v < 1 || v > body.round_count));
   if (bad) return msg(`Die Runden je Teilnehmer müssen zwischen 1 und ${body.round_count} liegen.`, false, 'tourDlgMsg');

@@ -1,5 +1,5 @@
 // Runde erfassen (mehrere Spieler, Entwurf bleibt bei Neuladen erhalten) ---
-const entry = Object.assign({ course: null, players: [], scores: {}, date: '', note: '', kind: 'training' },
+const entry = Object.assign({ course: null, group: null, players: [], scores: {}, date: '', note: '', kind: 'training' },
   JSON.parse(localStorage.getItem('minigolfEntry') || '{}'));
 const saveEntry = () => localStorage.setItem('minigolfEntry', JSON.stringify(entry));
 const entryCourse = () => courses.find(c => c.id === entry.course);
@@ -24,7 +24,7 @@ const tourComplete = t => t.entered >= t.required;
 function selectTourRound(t, n) {
   if (n == null) n = Array.from({ length: t.round_count }, (_, i) => i + 1).find(r => !roundComplete(t, r));
   if (n == null) return false;
-  entry.tournament = { id: t.id, round: n };
+  entry.tournament = { id: t.id, round: n }; entry.group = t.group_id;
   entry.players = t.enter_ids.filter(pid => tourNeed(t, pid) >= n && !tourDone(t, pid, n));
   for (const k of Object.keys(entry.scores)) if (!entry.players.includes(+k)) delete entry.scores[k];
   if (entry.course !== t.course_id) { entry.course = t.course_id; entry.scores = {}; delete entry.hole; $('course').value = t.course_id; }
@@ -38,7 +38,7 @@ function renderTourRow() {
   $('tourRow').classList.toggle('hidden', !isT);
   if (tournamentsLoaded && entry.tournament && !entryTour()) entry.tournament = null;   // Turnier gelöscht
   const t = entryTour();
-  const list = tournaments.filter(x => !tourComplete(x) || x.id === t?.id);
+  const list = tournaments.filter(x => x.enter_ids.length && !tourComplete(x) || x.id === t?.id);
   $('tourSel').innerHTML = '<option value="">Ohne Turnier (einzelne Turnierrunde)</option>' +
     list.map(x => `<option value="${x.id}">${esc(x.name)} · ${tourSpan(x)} · ${esc(x.course)}</option>`).join('');
   $('tourSel').value = t ? t.id : '';
@@ -64,14 +64,38 @@ $('tourRound').addEventListener('change', () => {
   selectTourRound(t, +$('tourRound').value); renderEntry();
 });
 
-const entryEmpty = c => !enterable().length ? 'Mit diesem Konto ist kein Spieler verknüpft.' + (isAdmin() ? '<br><button type="button" style="margin-top:10px" data-mkplayer>Mit diesem Konto spielen</button>' : ' Ein Admin kann das unter „Benutzer“ ändern.')
+// --- Gruppe: Was hier eingetragen wird, sehen alle Mitglieder; ein Turnier bringt seine Gruppe mit ---
+const entryGroup = () => { const t = entryTour(); return t ? t.group_id : entry.group; };
+const entryChoice = () => enterable(entryGroup());
+function setEntryGroup(gid) {       // kleine Gruppen: alle Mitglieder sind schon ausgewählt
+  entry.group = gid || null;
+  const ids = enterable(entry.group).map(p => p.id), begun = entry.players.filter(id => ids.includes(id) && hasScores(id));
+  entry.players = begun.length ? begun : entry.group && ids.length <= 6 ? ids : ids.filter(id => id === me.player_id);
+  for (const k of Object.keys(entry.scores)) if (!entry.players.includes(+k)) delete entry.scores[k];
+}
+$('entryGroup').addEventListener('change', () => {
+  const gid = +$('entryGroup').value || null, ids = enterable(gid).map(p => p.id);
+  if (entry.players.some(id => hasScores(id) && !ids.includes(id)) && !confirm('Die Schläge der Spieler, die nicht dazugehören, werden verworfen. Fortfahren?')) return renderEntryGroup();
+  setEntryGroup(gid); renderEntry();
+});
+function renderEntryGroup() {
+  if (sharingLoaded && entry.group && !sharing.groups.some(g => g.id === entry.group)) entry.group = null;     // ausgetreten oder aufgelöst
+  const gid = entryGroup();
+  $('entryGroupRow').classList.toggle('hidden', !sharing.groups.length);
+  $('entryGroup').innerHTML = groupOptions(); $('entryGroup').value = gid || ''; $('entryGroup').disabled = !!entryTour();
+  $('entryGroupHint').textContent = gid ? 'Alle Mitglieder sehen diese Runde.' : 'Nur du siehst diese Runde.';
+}
+
+const entryEmpty = c => !entryChoice().length ? 'Mit diesem Konto ist kein Spieler verknüpft.' + (isAdmin() ? '<br><button type="button" style="margin-top:10px" data-mkplayer>Mit diesem Konto spielen</button>' : ' Ein Admin kann das unter „Benutzer“ ändern.')
   : !c ? 'Bitte eine Anlage wählen.' : 'Bitte mindestens einen Spieler auswählen.';
 function renderEntry() {
   renderKind();
   renderTourRow();
+  renderEntryGroup();
   const t = entryTour(), tr = t && entry.tournament.round;
   if (t) entry.players = entry.players.filter(pid => t.enter_ids.includes(pid) && tourNeed(t, pid) >= tr && !tourDone(t, pid, tr));
-  const own = enterable();
+  const own = entryChoice();
+  if (allPlayers.length && (sharingLoaded || !entry.group)) entry.players = entry.players.filter(id => own.some(p => p.id === id));
   if (!t && own.length === 1) entry.players = [own[0].id];              // nur ich selbst: nichts auszuwählen
   $('pickBox').classList.toggle('hidden', t ? t.enter_ids.length < 2 : own.length < 2);
   $('courseMore').classList.toggle('hidden', !!t);
@@ -81,7 +105,7 @@ function renderEntry() {
       : t && tourDone(t, p.id, tr)
       ? `<button type="button" class="done" disabled>${esc(p.name)} · erfasst</button>`
       : `<button type="button" data-pid="${p.id}" class="${entry.players.includes(p.id) ? 'on' : ''}" aria-pressed="${entry.players.includes(p.id)}">${esc(p.name)}</button>`).join('');
-  const c = entryCourse(), ps = enterable().filter(p => entry.players.includes(p.id));   // feste Reihenfolge der Spielerliste
+  const c = entryCourse(), ps = entryPlayers();   // feste Reihenfolge der Spielerliste
   if (!c || !ps.length) {
     $('scoreT').innerHTML = `<tr><td class="empty" style="position:static;white-space:normal;max-width:none">${entryEmpty(c)}</td></tr>`;
     renderPad(); saveEntry(); return;
@@ -122,6 +146,7 @@ document.addEventListener('click', e => {
     entry.scores = {}; delete entry.hole;
   }
   if (entry.tournament) { entry.tournament = null; entry.kind = 'training'; }
+  if (entry.group && !entry.players.some(hasScores)) setEntryGroup(null);
   if (id !== entry.course) { entry.course = id; entry.scores = {}; delete entry.hole; }
   $('course').value = id; renderEntry(); showTab('entry');
 });
@@ -164,7 +189,7 @@ async function wake() {
   } catch { wakeLock = null; }
 }
 document.addEventListener('visibilitychange', wake);
-const entryPlayers = () => enterable().filter(p => entry.players.includes(p.id));
+const entryPlayers = () => entryChoice().filter(p => entry.players.includes(p.id));
 const holeFull = (h, ps) => ps.every(p => scoreOf(p.id)[h]);
 function renderPad() {
   const box = $('padBox'); if (!mobileMode) { box.innerHTML = ''; return; }
@@ -356,13 +381,15 @@ $('save').addEventListener('click', async () => {
   const name = id => allPlayers.find(p => p.id === id)?.name;
   const missing = entry.players.filter(id => scoreOf(id).length !== c.holes || scoreOf(id).some(v => !v));
   if (missing.length) return msg('Noch nicht alle Bahnen ausgefüllt: ' + missing.map(name).join(', '));
+  $('save').disabled = true;
   try {
-    const t = entryTour();
-    await api('rounds', { method: 'POST', body: {
+    const t = entryTour(), group = sharing.groups.find(g => g.id === entryGroup());
+    const saved = await saveRounds('rounds', {
       course_id: c.id, played_on: $('date').value, note: $('note').value, kind: entry.kind,
-      ...(t ? { tournament_id: t.id, tournament_round: entry.tournament.round } : {}),
-      players: entry.players.map(id => ({ player_id: id, strokes: scoreOf(id) })) } });
-    let text = (t ? `${t.name}, Runde ${entry.tournament.round}` : KIND_LABEL[entry.kind]) + ' gespeichert: ' +
+      ...(t ? { tournament_id: t.id, tournament_round: entry.tournament.round } : { group_id: entry.group }),
+      players: entry.players.map(id => ({ player_id: id, strokes: scoreOf(id) })) });
+    if (!saved) return msg('Nicht gespeichert. Die Runde gab es schon, deine Eingabe steht noch hier.');
+    let text = (t ? `${t.name}, Runde ${entry.tournament.round}` : KIND_LABEL[entry.kind]) + (group ? ` in „${group.name}“` : '') + ' gespeichert: ' +
       entry.players.map(id => `${name(id)} ${scoreOf(id).reduce((a, b) => a + b, 0)}`).join(', ');
     clearEntry();
     if (t) {
@@ -377,4 +404,5 @@ $('save').addEventListener('click', async () => {
     focusEntry(true);
     reload();
   } catch (e) { msg(e.message); }
+  finally { $('save').disabled = false; }
 });

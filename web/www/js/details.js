@@ -25,7 +25,7 @@ const recentTable = (rs, cols, n = 10) => tbl(['Datum', ...({ both: ['Spieler', 
   `<tr class="rrow" data-rid="${r.id}"><td style="white-space:nowrap">${fmtDate(r.played_on)}<span class="kind ${r.kind}">${KIND_LABEL[r.kind]}</span></td>
    ${cols === 'both' ? `<td>${esc(r.player)}</td>` : ''}${cols === 'none' ? '' : `<td>${courseName(r.course, r.location)}</td>`}<td class="num"><b>${r.total}</b></td><td class="num">${r.aces}</td>
    <td class="strokes">${strokeLine(r.strokes)}</td></tr>`), 'Keine Runden im gewählten Zeitraum.');
-function detailQuery(key, id) {   // alle Filter oben gelten; key 'course': meine Runden auf dieser Anlage, 'player' oder 'team': diese Person oder Gruppe
+function detailQuery(key, id) {   // alle Filter oben gelten; key 'course': meine Runden auf dieser Anlage, 'team': die Runden dieser Gruppe
   const p = filterQuery(key === 'course' ? undefined : {}); p.set(key, id); return p.toString();
 }
 // aktive Filter als Hinweis; key = der Filter, den die Detailansicht selbst festlegt
@@ -75,11 +75,11 @@ $('courseView').addEventListener('click', e => {
   if (b.dataset.cact === 'delete') openDeleteCourse(courseSel);
 });
 
-// Statistik einer Person aus meiner Gruppe oder mit Freigabe; ersetzt solange die Gruppenansicht
+// Statistik einer Person: aus einer Gruppe nur die dort eingetragenen Runden, mit Freigabe alle; ersetzt solange die Gruppenansicht
 async function showPlayer(id, quiet) {
   const p = allPlayers.find(x => x.id === id); if (!p) return closePlayer();
   playerSel = id; showFilters(); $('groupView').classList.add('hidden');
-  const seq = ++playerSeq, qs = detailQuery('player', id);
+  const seq = ++playerSeq, g = sharing.groups.find(x => x.id === groupSel), qs = filterQuery({ player: id, ...(g && { team: g.id }) }).toString();
   let st, rs;
   try { [st, rs] = await Promise.all([api('stats?' + qs), api('rounds?' + qs)]); } catch (e) { return msg(e.message, false, 'shareMsg'); }
   if (seq !== playerSeq || playerSel !== id) return;
@@ -87,7 +87,7 @@ async function showPlayer(id, quiet) {
   const best = {};   // beste Bahn(en) je Anlage, bei Gleichstand alle
   st.best_holes.forEach(b => (best[b.course_id] ??= { ...b, list: [] }).list.push(b));
   $('playerView').innerHTML = `<h2>${esc(p.name)}</h2>
-    <div class="meta">${[p.access === 'own' && 'Das bist du', p.access === 'shared' && 'Mit dir geteilt', p.groups && 'Gruppe ' + p.groups.map(esc).join(', '), p.tournaments && `${p.tournaments} Turniere`].filter(Boolean).join(' · ')}${periodNote('player')}</div>
+    <div class="meta">${g ? `Runden in der Gruppe „${esc(g.name)}“` : 'Mit dir geteilt'}${periodNote('player')}</div>
     <div class="tour-actions">
       <button type="button" class="ghost" data-pact="close">${groupSel ? 'Zurück zur Gruppe' : 'Schließen'}</button>
     </div>` +

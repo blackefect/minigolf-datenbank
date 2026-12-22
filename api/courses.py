@@ -13,7 +13,7 @@ def listed():
     """Bedingung und Parameter: Anlagen c in meiner Liste. Admins pflegen alle; sonst fehlen Atlas-Anlagen, die nur andere nutzen."""
     return (f"""(%s OR c.atlas_key IS NULL OR EXISTS (SELECT 1 FROM course_users cu WHERE cu.course_id = c.id AND cu.user_id = %s)
                  OR c.id IN (SELECT course_id FROM rounds WHERE {VISIBLE}) OR c.id IN (SELECT t.course_id FROM tournaments t WHERE {TOUR_VISIBLE}))""",
-            (is_admin(), uid(), *me(3)))
+            (is_admin(), uid(), *me(VISIBLE, TOUR_VISIBLE)))
 
 
 def list_courses(_):

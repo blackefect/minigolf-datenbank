@@ -6,12 +6,13 @@ function impTarget() {   // Zielturnier: Bahnzahl, Runden, Teilnehmer
   if (impIsNew()) {
     const cv = $('impTCourse').value;
     return { holes: cv === 'new' ? imp.src?.holes : courses.find(c => c.id == cv)?.holes,
-             round_count: Math.min(10, Math.max(1, +$('impTRounds').value || 1)), player_ids: [] };
+             round_count: Math.min(10, Math.max(1, +$('impTRounds').value || 1)), player_ids: [], group_id: +$('impTGroup').value || null };
   }
   const t = tournaments.find(t => t.id == $('impTour').value);
   const src = imp.detail || t, pid = impPid();
-  return t ? { holes: t.holes, round_count: pid ? tourNeed(src, pid) : t.round_count, player_ids: src.player_ids } : null;
+  return t ? { holes: t.holes, round_count: pid ? tourNeed(src, pid) : t.round_count, player_ids: src.player_ids, group_id: t.group_id } : null;
 }
+const impPlayers = () => enterable(impTarget()?.group_id);          // für diese Spieler darf ich in das Zielturnier übernehmen
 const impDone = () => {   // bereits erfasste Runden des gewählten Spielers im Zielturnier: {runde: schläge}
   if (impIsNew()) return {};
   const x = imp.detail?.standings.find(x => x.player_id === impPid());
@@ -32,6 +33,7 @@ async function openImport(tid) {
   const pick = tournaments.find(t => t.id === tid) || tournaments.find(t => t.id === tourSel) || tournaments.find(t => !tourComplete(t));
   impFillTours(pick ? pick.id : 'new');
   impFillCourses('');
+  $('impTGroup').innerHTML = groupOptions(); $('impTGroupRow').classList.toggle('hidden', !sharing.groups.length);
   $('impTName').value = $('impTEnd').value = ''; $('impTDate').value = iso(new Date()); $('impTRounds').value = 1;
   impSetMode(imp.mode);
   $('importDlg').showModal(); (imp.mode === 'link' ? $('impUrl') : $('impDrop')).focus();
@@ -75,14 +77,16 @@ async function impTourChanged() {
 function impFillPlayers() {
   const keep = $('impPlayer').value, inT = new Set(impTarget()?.player_ids || []);
   const opt = p => `<option value="${p.id}">${esc(p.name)}</option>`;
-  const others = enterable().filter(p => !inT.has(p.id));
+  const own = impPlayers(), others = own.filter(p => !inT.has(p.id));
   $('impPlayer').innerHTML = '<option value="">Spieler wählen …</option>' +
-    (inT.size ? `<optgroup label="Teilnehmer">${enterable().filter(p => inT.has(p.id)).map(opt).join('')}</optgroup>` : '') +
+    (inT.size ? `<optgroup label="Teilnehmer">${own.filter(p => inT.has(p.id)).map(opt).join('')}</optgroup>` : '') +
     (others.length ? `<optgroup label="${inT.size ? 'Weitere Spieler (werden als Teilnehmer ergänzt)' : 'Spieler'}">${others.map(opt).join('')}</optgroup>` : '');
-  $('impPlayer').value = [...$('impPlayer').options].some(o => o.value === keep) ? keep : '';
-  impPlayerChanged();
+  const has = v => v && [...$('impPlayer').options].some(o => o.value === v);
+  $('impPlayer').value = [keep, String(imp.src?.match?.player_id || '')].find(has) || '';
+  impMatch(); impPlayerChanged();
 }
 const impPlayerChanged = () => { impAssign(); impRender(); };
+$('impTGroup').addEventListener('change', impFillPlayers);
 $('impTour').addEventListener('change', async () => {
   const before = impTarget()?.holes;
   await impTourChanged();
@@ -123,7 +127,7 @@ async function impFetchLink() {
   $('impTextBox').classList.add('hidden');
   $('impResult').classList.remove('hidden');
   impStatus(`Eingelesen. ${m.tournament_id ? 'Das Turnier ist ein Vorschlag, bitte prüfen.' : 'Kein passendes Turnier gefunden: Es wird neu angelegt, oder du wählst oben eines.'}${
-    m.player_id ? '' : ` Wähle bitte, zu wem die Ergebnisse von ${r.player} gehören.`}`, true);
+    $('impPlayer').value ? '' : m.player_id ? ` Für ${r.player} wähle zuerst eure Gruppe.` : ` Wähle bitte, zu wem die Ergebnisse von ${r.player} gehören.`}`, true);
   impPlayerChanged();
 }
 $('impFetch').addEventListener('click', impFetchLink);
@@ -137,7 +141,7 @@ function impBulkOff() {
 }
 async function impBulkStart(r) {
   const playedMax = Math.max(0, ...r.players.map(p => p.played));
-  imp.bulk = { players: r.players.map(p => ({ ...p, on: !!p.player_id, target: String(p.player_id || '') })) };
+  imp.bulk = { players: r.players.map(p => ({ ...p, on: false, target: '' })) };
   $('impSource').innerHTML = `<b>${esc(r.tournament)}</b> · ${fmtDate(r.played_on)} · Gesamtergebnis` +
     `<div class="muted">Anlage: ${esc(r.course || 'unbekannt')} · ${r.holes} Bahnen · ${r.round_count} Runden · ${r.players.length} Spieler</div>`;
   $('impSource').classList.remove('hidden');
@@ -155,7 +159,15 @@ async function impBulkStart(r) {
   $('impBulk').classList.remove('hidden');
   impBulkRender();
   const n = imp.bulk.players.filter(p => p.on).length;
-  impStatus(`Gesamtergebnis eingelesen. ${n ? `${n} ${n === 1 ? 'bekannter Spieler ist' : 'bekannte Spieler sind'} vorausgewählt.` : 'Hake die Zeilen an, die zu dir oder deiner Gruppe gehören.'} Turnier und Zuordnung bitte prüfen.`, true);
+  impStatus(`Gesamtergebnis eingelesen. ${n ? `${n} ${n === 1 ? 'bekannter Spieler ist' : 'bekannte Spieler sind'} vorausgewählt.` : 'Hake die Zeilen an, die du übernehmen möchtest.'}${sharing.groups.length ? ' Für Mitspieler wähle beim neuen Turnier eure Gruppe.' : ''} Turnier und Zuordnung bitte prüfen.`, true);
+}
+// erkannte Spieler vorauswählen, soweit sie im Zielturnier erfasst werden dürfen (hängt von dessen Gruppe ab)
+function impMatch() {
+  const ok = new Set(impPlayers().map(p => p.id));
+  imp.bulk?.players.forEach(p => {
+    if (p.target && !ok.has(+p.target)) { p.target = ''; p.on = false; }
+    if (!p.target && ok.has(p.player_id)) { p.target = String(p.player_id); p.on = true; }
+  });
 }
 const impBulkVisible = () => {
   const q = $('impBulkSearch').value.trim().toLowerCase(), c = $('impBulkClass').value;
@@ -164,7 +176,7 @@ const impBulkVisible = () => {
 function impBulkRender() {
   const all = imp.bulk.players, vis = impBulkVisible(), n = impTarget()?.round_count;
   const opts = p => '<option value="">Spieler wählen …</option>' +
-    enterable().map(x => `<option value="${x.id}" ${p.target === String(x.id) ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    impPlayers().map(x => `<option value="${x.id}" ${p.target === String(x.id) ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   $('impBulkTable').innerHTML = `<thead><tr><th></th><th>Klasse</th><th class="num">Platz</th><th>Spieler</th><th>Verein</th><th class="num">Runden</th><th class="num">Gesamt</th><th>Gehört zu</th></tr></thead><tbody>` +
     vis.map(p => `<tr class="${p.on ? 'on' : ''}" data-href="${esc(p.href)}">
       <td><input type="checkbox" data-f="on" ${p.on ? 'checked' : ''} aria-label="${esc(p.name)} übernehmen" ${p.played ? '' : 'disabled'}></td>
@@ -179,7 +191,8 @@ function impBulkRender() {
 }
 function impBulkPick(p, on) {
   p.on = on;
-  if (on && !p.target && enterable().length === 1) p.target = String(enterable()[0].id);
+  const own = impPlayers();
+  if (on && !p.target && own.length === 1) p.target = String(own[0].id);
 }
 $('impBulkTable').addEventListener('change', e => {
   const tr = e.target.closest('[data-href]'); if (!tr) return;
@@ -206,19 +219,20 @@ async function impBulkSave() {
   const open = sel.find(p => !p.target);
   if (open) return err(`Bitte wählen, zu wem die Ergebnisse von ${open.name} gehören.`);
   const twice = sel.map(p => p.target).filter((v, i, a) => a.indexOf(v) !== i);
-  if (twice.length) return err('Ein Spieler ist mehreren Einträgen zugeordnet: ' + enterable().find(x => x.id == twice[0])?.name);
+  if (twice.length) return err('Ein Spieler ist mehreren Einträgen zugeordnet: ' + impPlayers().find(x => x.id == twice[0])?.name);
   const body = { url: imp.src.url, cut: $('impCut').checked,
     players: sel.map(p => ({ href: p.href, name: p.name, player_id: +p.target })) };
   if (isNew) {
     const cv = $('impTCourse').value;
-    body.new_tournament = { name: $('impTName').value.trim(), played_on: $('impTDate').value, end_on: $('impTEnd').value || null,
+    body.new_tournament = { name: $('impTName').value.trim(), played_on: $('impTDate').value, end_on: $('impTEnd').value || null, group_id: t.group_id,
       round_count: Math.min(10, Math.max(1, +$('impTRounds').value || 1)), note: 'Quelle: ' + imp.src.url,
       ...(cv === 'new' ? { new_course: { name: imp.src.course, holes: imp.src.holes, hole_names: imp.src.hole_names } } : { course_id: +cv }) };
   } else body.tournament_id = +$('impTour').value;
   $('impSave').disabled = true;
   msg(`Einzelergebnisse von ${sel.length} Spielern werden geladen und gespeichert …`, true, 'importDlgMsg');
   try {
-    const r = await api('import/bulk', { method: 'POST', body });
+    const r = await saveRounds('import/bulk', body);
+    if (!r) { err('Nicht übernommen, das Ergebnis gab es schon.'); return void ($('impSave').disabled = false); }
     $('importDlg').close();
     await Promise.all([loadPlayers(), isNew ? loadCourses() : null]);
     tourSel = r.tournament_id; await loadTournaments(); reload();
@@ -388,13 +402,14 @@ $('importForm').addEventListener('submit', async e => {
   const body = { player_id: pid, rounds: sel.map(x => ({ round: +x.round, strokes: x.strokes })) };
   if (isNew) {
     const cv = $('impTCourse').value;
-    body.new_tournament = { name: $('impTName').value.trim(), played_on: $('impTDate').value, end_on: $('impTEnd').value || null, round_count: t.round_count,
+    body.new_tournament = { name: $('impTName').value.trim(), played_on: $('impTDate').value, end_on: $('impTEnd').value || null, round_count: t.round_count, group_id: t.group_id,
       note: imp.src ? 'Quelle: ' + imp.src.url : '',
       ...(cv === 'new' ? { new_course: { name: imp.src.course, holes: imp.src.holes, hole_names: imp.src.hole_names } } : { course_id: +cv }) };
   } else body.tournament_id = +$('impTour').value;
   $('impSave').disabled = true;
   try {
-    const r = await api('import/result', { method: 'POST', body });
+    const r = await saveRounds('import/result', body);
+    if (!r) { err('Nicht übernommen, das Ergebnis gab es schon.'); return void ($('impSave').disabled = false); }
     $('importDlg').close();
     await Promise.all([loadPlayers(), isNew ? loadCourses() : null]);
     tourSel = r.tournament_id; await loadTournaments(); reload();

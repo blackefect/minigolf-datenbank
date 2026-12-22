@@ -189,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             status, payload = 200, self._handle()
         except ApiError as e:
-            status, payload = e.status, {"error": str(e)}
+            status, payload = e.status, {"error": str(e), **e.data}
         except (psycopg.DataError, psycopg.IntegrityError) as e:
             print("Datenbank:", type(e).__name__, e, flush=True)
             status, payload = 400, {"error": "Die Eingabe konnte nicht gespeichert werden"}

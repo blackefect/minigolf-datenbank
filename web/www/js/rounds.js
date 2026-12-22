@@ -13,7 +13,7 @@ function renderRounds() {
       sorted.map(r => `<tr class="rrow" data-rid="${r.id}"><td style="white-space:nowrap">${fmtDate(r.played_on)}${r.can_edit
           ? `<button type="button" class="kind ${r.kind}" data-kindid="${r.id}" title="Rundenart umschalten">${KIND_LABEL[r.kind]}</button>`
           : `<span class="kind ${r.kind}">${KIND_LABEL[r.kind]}</span>`}</td>
-        <td>${courseName(r.course, r.location)}${r.tournament_id ? `<div class="strokes">${esc(r.tournament || 'Turnier')} · Runde ${r.tournament_round}</div>` : ''}<div class="strokes">${strokeLine(r.strokes)}</div>${r.note ? `<div class="strokes">${esc(r.note)}</div>` : ''}</td>
+        <td>${courseName(r.course, r.location)}${r.tournament_id ? `<div class="strokes">${esc(r.tournament || 'Turnier')} · Runde ${r.tournament_round}</div>` : ''}<div class="strokes">${strokeLine(r.strokes)}</div>${r.group_name ? `<div class="strokes">Gruppe ${esc(r.group_name)}</div>` : ''}${r.note ? `<div class="strokes">${esc(r.note)}</div>` : ''}</td>
         <td class="num"><b>${r.total}</b></td><td class="num">${r.aces}</td>
         <td class="num">${r.can_edit ? `<button class="del" data-id="${r.id}">Löschen</button>` : ''}</td></tr>`).join('')
     : '<tr><td class="empty">Keine Runden im gewählten Zeitraum.</td></tr>';
@@ -59,9 +59,9 @@ async function openRound(id, back = false) {
   }
   const rec = r.record, toRec = r.total - rec.total;
   $('roundBody').innerHTML = `<h2>${esc(r.player)} · ${r.total} Schläge</h2>
-    <div class="meta">${fmtDate(r.played_on)} ${kindTag(r.kind)} · ${courseName(r.course, r.location)}${r.tournament_id ? ` · ${esc(r.tournament || 'Turnier')}, Runde ${r.tournament_round}` : ''}${r.note ? ' · ' + esc(r.note) : ''}</div>` +
+    <div class="meta">${fmtDate(r.played_on)} ${kindTag(r.kind)} · ${courseName(r.course, r.location)}${r.tournament_id ? ` · ${esc(r.tournament || 'Turnier')}, Runde ${r.tournament_round}` : ''}${r.group_name ? ` · Gruppe ${esc(r.group_name)}` : ''}${r.note ? ' · ' + esc(r.note) : ''}</div>` +
     tilesHtml([[r.total, 'Gesamt', `${n} Bahnen`], [r.aces, 'Asse', `Ass-Quote ${pct(100 * r.aces / n)}`], [num(r.total / n, 2), 'Schnitt je Bahn', ''],
-      [`${r.own.place}.`, 'Persönlicher Rang', `von ${r.own.rounds} ${KIND_LABEL[r.kind]}srunden auf dieser Anlage${r.own.rounds > 1 ? ` · Ø ${num(r.own.average, 1)}` : ''}`],
+      [`${r.own.place}.`, r.player_id === me.player_id ? 'Persönlicher Rang' : 'Rang der sichtbaren Runden', `von ${r.own.rounds} ${KIND_LABEL[r.kind]}srunden auf dieser Anlage${r.own.rounds > 1 ? ` · Ø ${num(r.own.average, 1)}` : ''}`],
       [rec.total, 'Platzrekord ' + KIND_LABEL[r.kind], toRec ? `${toRec} Schläge darüber` : 'Rekordrunde']]) +
     `<h3>Scorekarte</h3>${parts.join('')}` +
     (avg ? '' : '<p class="muted" style="margin:0">Eigener Bahnschnitt erscheint ab zwei Runden auf dieser Anlage.</p>') +

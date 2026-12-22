@@ -5,19 +5,14 @@ NO_ACCOUNT = "NOT EXISTS (SELECT 1 FROM users u WHERE u.player_id = p.id)"
 
 
 def list_players(_):
-    """Alle Spieler, deren Ergebnisse ich sehen darf. access: own, group oder shared."""
+    """Spieler, die mir begegnen: ich, persönliche Freigaben (access own/shared, alle Runden sichtbar) und Mitglieder meiner Gruppen (group).
+    can_enter: privat für sie erfassen; in den Gruppen group_ids darf ich das immer."""
     return q("""
         SELECT p.id, p.name,
-               (SELECT count(*) FROM rounds r WHERE r.player_id = p.id) AS rounds,
-               (SELECT count(*) FROM tournament_players tp WHERE tp.player_id = p.id) AS tournaments,
-               CASE WHEN p.id IN (SELECT my_players(%(u)s)) THEN 'own' WHEN g.names IS NOT NULL THEN 'group' ELSE 'shared' END AS access,
-               g.names AS groups,
-               p.id IN (SELECT enterable_players(%(u)s)) AS can_enter
-        FROM players p LEFT JOIN LATERAL (
-                 SELECT array_agg(g.name ORDER BY g.name) AS names FROM groups g
-                 WHERE EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = %(u)s)
-                   AND EXISTS (SELECT 1 FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = g.id AND u.player_id = p.id)) g ON true
-        WHERE p.id IN (SELECT visible_players(%(u)s))
+               CASE WHEN p.id IN (SELECT my_players(%(u)s)) THEN 'own' WHEN p.id IN (SELECT visible_players(%(u)s)) THEN 'shared' ELSE 'group' END AS access,
+               ARRAY(SELECT gp.group_id FROM group_players(%(u)s) gp WHERE gp.player_id = p.id ORDER BY 1) AS group_ids,
+               p.id IN (SELECT enterable_players(%(u)s, NULL)) AS can_enter
+        FROM players p WHERE p.id IN (SELECT visible_players(%(u)s) UNION SELECT player_id FROM group_players(%(u)s))
         ORDER BY p.name, p.id""", {"u": uid()})
 
 
