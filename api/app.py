@@ -7,6 +7,7 @@ import sys
 import traceback
 from datetime import date
 from decimal import Decimal
+from getpass import getpass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
@@ -200,12 +201,28 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{getattr(request, 'ip', self.client_address[0])} {fmt % args}", flush=True)
 
 
+def set_user(args):
+    """Notzugang: python app.py set-user <E-Mail> <admin|member|guest>; fragt nach dem Passwort (oder MINIGOLF_NEW_PASSWORD)."""
+    if len(args) != 2:
+        raise SystemExit("Aufruf: python app.py set-user <E-Mail> <admin|member|guest>")
+    password = os.environ.get("MINIGOLF_NEW_PASSWORD")
+    if not password:
+        if not sys.stdin.isatty():
+            raise SystemExit("Kein Passwort angekommen. Bitte in einem Terminal starten oder MINIGOLF_NEW_PASSWORD setzen.")
+        password = getpass("Neues Passwort (mindestens 8 Zeichen, Eingabe bleibt unsichtbar): ")
+        if getpass("Passwort wiederholen: ") != password:
+            raise SystemExit("Die Passwörter stimmen nicht überein. Es wurde nichts geändert.")
+    try:
+        accounts.cli_set_user(*args, password)
+    except ApiError as e:
+        raise SystemExit(f"{e}. Es wurde nichts geändert.") from None
+
+
 def main():
     init_db()
     if sys.argv[1:2] == ["set-user"]:
-        # Notzugang: python app.py set-user <E-Mail> <admin|member|guest>, Passwort in MINIGOLF_NEW_PASSWORD
         with pool:
-            return accounts.cli_set_user(sys.argv[2], sys.argv[3], os.environ.get("MINIGOLF_NEW_PASSWORD", ""))
+            return set_user(sys.argv[2:])
     print(f"Minigolf-API auf http://{HOST}:{PORT}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 

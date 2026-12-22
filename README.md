@@ -14,7 +14,7 @@ Technik: PostgreSQL, Python-API, nginx, Docker Compose. Die Oberfläche kommt oh
 ```sh
 cp .env.example .env        # DB_PASSWORD ändern
 docker compose up -d --build --wait
-docker compose exec -e MINIGOLF_NEW_PASSWORD='…' api python app.py set-user name@example.org admin
+docker compose exec api python app.py set-user name@example.org admin   # fragt nach dem Passwort
 ```
 
 Danach `http://localhost:8080` öffnen und unter „Einstellungen“ die Adresse der App und den SMTP-Server eintragen.
