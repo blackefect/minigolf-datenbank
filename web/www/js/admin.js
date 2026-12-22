@@ -9,7 +9,7 @@ async function loadUsers() {
   try { [users, regs] = await Promise.all([api('users'), api('registrations')]); } catch (e) { return msg(e.message, false, 'userMsg'); }
   $('userCount').textContent = users.length + (users.length === 1 ? ' Konto' : ' Konten');
   $('userTable').innerHTML = table(['Name', 'E-Mail-Adresse', 'Rolle', 'Spieler', '#Runden', 'Angelegt', 'Zuletzt angemeldet', ''], users.map(u =>
-    `<tr><td><b>${esc(u.name)}</b>${u.id === me.id ? '<span class="tag gold">Du</span>' : ''}${u.active ? '' : '<span class="tag">gesperrt</span>'}</td><td>${u.email ? esc(u.email) : `<span class="muted">fehlt, meldet sich als „${esc(u.username)}“ an</span>`}</td>
+    `<tr><td><b>${esc(u.name)}</b>${u.id === me.id ? '<span class="tag gold">Du</span>' : ''}${u.active ? '' : '<span class="tag">gesperrt</span>'}</td><td>${u.email ? esc(u.email) : `<span class="muted">keine, Benutzername „${esc(u.username)}“</span>`}</td>
      <td>${u.role_name}</td><td>${u.player ? esc(u.player) : '–'}</td><td class="num">${u.rounds}</td><td>${day(u.created)}</td><td>${day(u.last_login)}</td>
      <td class="act"><button type="button" data-uedit="${u.id}">Bearbeiten</button>${u.id === me.id ? '' : `<button type="button" class="danger" data-udel="${u.id}">Löschen</button>`}</td></tr>`));
   $('regBox').classList.toggle('hidden', !regs.length);

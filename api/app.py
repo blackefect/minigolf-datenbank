@@ -202,9 +202,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def set_user(args):
-    """Notzugang: python app.py set-user <E-Mail> <admin|member|guest>; fragt nach dem Passwort (oder MINIGOLF_NEW_PASSWORD)."""
+    """Notzugang: python app.py set-user <E-Mail oder Benutzername> <admin|member|guest>; fragt nach dem Passwort (oder MINIGOLF_NEW_PASSWORD)."""
     if len(args) != 2:
-        raise SystemExit("Aufruf: python app.py set-user <E-Mail> <admin|member|guest>")
+        raise SystemExit("Aufruf: python app.py set-user <E-Mail oder Benutzername> <admin|member|guest>")
     password = os.environ.get("MINIGOLF_NEW_PASSWORD")
     if not password:
         if not sys.stdin.isatty():
@@ -223,11 +223,11 @@ def main():
     if sys.argv[1:2] == ["set-user"]:
         with pool:
             return set_user(sys.argv[2:])
-    env = {k: os.environ.get(f"INITIAL_ADMIN_{k}", "") for k in ("EMAIL", "PASSWORD", "NAME")}
+    env = {k: os.environ.get(f"INITIAL_ADMIN_{k}", "") for k in ("USER", "PASSWORD", "NAME")}
     try:
-        email = accounts.create_initial_admin(env["EMAIL"], env["PASSWORD"], env["NAME"])
-        if email:
-            print(f"Erstes Admin-Konto {email} angelegt.", flush=True)
+        login = accounts.create_initial_admin(env["USER"], env["PASSWORD"], env["NAME"])
+        if login:
+            print(f"Erstes Admin-Konto {login} angelegt.", flush=True)
     except ApiError as e:
         print(f"Erstes Admin-Konto nicht angelegt, INITIAL_ADMIN_… in .env prüfen: {e}", flush=True)
     print(f"Minigolf-API auf http://{HOST}:{PORT}", flush=True)

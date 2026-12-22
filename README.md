@@ -12,7 +12,7 @@ Technik: PostgreSQL, Python-API, nginx, Docker Compose. Die Oberfläche kommt oh
 ## Starten
 
 ```sh
-cp .env.example .env && chmod 600 .env     # DB_PASSWORD, INITIAL_ADMIN_EMAIL und INITIAL_ADMIN_PASSWORD eintragen
+cp .env.example .env && chmod 600 .env     # DB_PASSWORD, INITIAL_ADMIN_USER und INITIAL_ADMIN_PASSWORD eintragen
 docker compose up -d --build --wait
 ```
 
@@ -22,6 +22,9 @@ Weitere Konten anlegen oder ein Passwort zurücksetzen (fragt nach dem Passwort)
 ```sh
 docker compose exec api python app.py set-user name@example.org admin
 ```
+
+Genau ein Admin-Konto kommt ohne E-Mail-Adresse aus: Gib statt der Adresse einen Benutzernamen an, zum Beispiel `admin`.
+Es hat keinen eigenen Spieler, und sein Passwort lässt sich nur mit diesem Befehl zurücksetzen, nicht per E-Mail.
 
 Danach `http://localhost:8080` öffnen und unter „Einstellungen“ die Adresse der App und den SMTP-Server eintragen.
 Voreingestellt ist ein Testserver (Mailpit): Er nimmt E-Mails an, stellt sie aber **nicht** zu.

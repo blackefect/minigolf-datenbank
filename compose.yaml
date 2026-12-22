@@ -23,7 +23,7 @@ services:
       MINIGOLF_DSN: "host=db dbname=minigolf user=minigolf password=${DB_PASSWORD}"
       TZ: Europe/Berlin
       # Erstes Admin-Konto; wirkt nur, solange es noch kein Konto gibt
-      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+      INITIAL_ADMIN_USER: ${INITIAL_ADMIN_USER:-${INITIAL_ADMIN_EMAIL:-}}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       INITIAL_ADMIN_NAME: ${INITIAL_ADMIN_NAME:-}
     depends_on:

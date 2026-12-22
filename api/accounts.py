@@ -1,6 +1,7 @@
 """Anmeldung per E-Mail, Registrierung, Passwort-Links und Benutzerverwaltung."""
 import hashlib
 import hmac
+import re
 import secrets
 import time
 
@@ -85,13 +86,13 @@ def login(body):
     keys = [(("login-ip", request.ip), 20), (("login-konto", name), 6)]
     if any(hits(k, WINDOW) >= n for k, n in keys):
         raise ApiError(429, "Zu viele Fehlversuche. Bitte in 10 Minuten erneut versuchen.")
-    # Der alte Benutzername gilt nur, solange für das Konto noch keine E-Mail-Adresse hinterlegt ist.
+    # Ein Benutzername gilt nur, solange für das Konto keine E-Mail-Adresse hinterlegt ist.
     u = q(USER_SQL + " WHERE u.email=%s OR (u.email IS NULL AND u.username=%s)", (name, name), one=True)
     if not check_pw(body.get("password"), u["pw_hash"] if u else DUMMY_HASH) or not u:
         for k, _ in keys:
             hit(k)
         time.sleep(0.5)
-        raise ApiError(401, "E-Mail-Adresse oder Passwort ist falsch")
+        raise ApiError(401, "Die Anmeldedaten sind falsch")
     if not u["active"]:
         raise ApiError(403, "Dieses Konto ist gesperrt")
     return open_session(u["id"])
@@ -362,8 +363,11 @@ def update_user(body, user_id):
             raise ApiError(409, "Das eigene Konto kann nicht gesperrt werden")
     try:
         with db() as conn:
-            if not conn.execute("SELECT 1 FROM users WHERE id=%s FOR UPDATE", (user_id,)).fetchone():
+            old = conn.execute("SELECT email, role FROM users WHERE id=%s FOR UPDATE", (user_id,)).fetchone()
+            if not old:
                 raise ApiError(404, "Benutzer nicht gefunden")
+            if old["role"] == "admin" and sets.get("role", "admin") != "admin" and not (old["email"] or "email" in sets):
+                raise ApiError(409, "Ohne E-Mail-Adresse bleibt das Konto Admin. Hinterlege zuerst eine Adresse")
             if (sets.get("role", "admin") != "admin" or not sets.get("active", True)) and not _admins_left(conn, user_id):
                 raise ApiError(409, "Es muss mindestens ein Admin bestehen bleiben")
             if sets:
@@ -415,24 +419,47 @@ def delete_user(params, user_id):
 
 # --- Kommandozeile ------------------------------------------------------------------
 
-def create_initial_admin(email, password, name=""):
-    """Erstes Admin-Konto aus der .env, nur solange es noch gar kein Konto gibt. Liefert die E-Mail-Adresse oder None."""
-    if not email and not password:
+def _save_account(conn, login, password, role, name=""):
+    """Konto anlegen oder Passwort, Rolle und Sperre zurücksetzen. Mit @ gilt login als E-Mail-Adresse, sonst als
+    Benutzername: So gibt es höchstens ein Konto, immer Admin und ohne eigenen Spieler."""
+    login, name = str(login or "").strip().lower(), name.strip()[:60]
+    if "@" in login:
+        email, pw_hash = valid_email(login), hash_pw(valid_pw(password))
+        if not conn.execute("UPDATE users SET pw_hash=%s, role=%s, active=true WHERE email=%s RETURNING id", (pw_hash, role, email)).fetchone():
+            _create_account(conn, email, name or email.split("@")[0], pw_hash, role)
+        return login
+    if not re.fullmatch(r"[a-z0-9._-]{2,32}", login):
+        raise ApiError(400, "Benutzername: 2 bis 32 Zeichen, nur Buchstaben a bis z, Ziffern, Punkt, Binde- und Unterstrich")
+    if role != "admin":
+        raise ApiError(400, "Nur ein Admin kann ein Konto ohne E-Mail-Adresse haben")
+    pw_hash = hash_pw(valid_pw(password))
+    conn.execute("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE")
+    found = conn.execute("SELECT id, username, email FROM users WHERE email IS NULL OR username=%s ORDER BY username<>%s", (login, login)).fetchone()
+    if not found:
+        conn.execute("INSERT INTO users(username, display_name, pw_hash, role) VALUES (%s,%s,%s,'admin')", (login, name or login, pw_hash))
+    elif found["username"] != login:
+        raise ApiError(409, f"Es gibt schon ein Konto ohne E-Mail-Adresse, der Benutzername ist „{found['username']}“")
+    elif found["email"]:
+        raise ApiError(409, "Dieser Benutzername gehört zu einem Konto, das sich mit seiner E-Mail-Adresse anmeldet")
+    else:
+        conn.execute("UPDATE users SET pw_hash=%s, role='admin', active=true WHERE id=%s", (pw_hash, found["id"]))
+    return login
+
+
+def create_initial_admin(login, password, name=""):
+    """Erstes Admin-Konto aus der .env, nur solange es noch gar kein Konto gibt. Liefert den Anmeldenamen oder None."""
+    if not login and not password:
         return None
     with db() as conn:
         if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             return None
-        email = valid_email(email)
-        _create_account(conn, email, name.strip()[:60] or email.split("@")[0], hash_pw(valid_pw(password)), "admin")
-    return email
+        return _save_account(conn, login, password, "admin", name)
 
 
-def cli_set_user(email, role, password):
-    """Notzugang: Konto anlegen oder Passwort, Rolle und Sperre zurücksetzen."""
+def cli_set_user(login, role, password):
+    """Notzugang über die Kommandozeile."""
     if role not in ROLES:
         raise SystemExit("Rolle: admin, member oder guest")
-    email, pw_hash = valid_email(email), hash_pw(valid_pw(password))
     with db() as conn:
-        if not conn.execute("UPDATE users SET pw_hash=%s, role=%s, active=true WHERE email=%s RETURNING id", (pw_hash, role, email)).fetchone():
-            _create_account(conn, email, email.split("@")[0], pw_hash, role)
-    print(f"Konto {email} ({role}) gespeichert.")
+        login = _save_account(conn, login, password, role)
+    print(f"Konto {login} ({role}) gespeichert.")

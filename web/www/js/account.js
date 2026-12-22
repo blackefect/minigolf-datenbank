@@ -1,7 +1,7 @@
 // Mein Konto
 function renderAccount() {
   $('acName').value = me.name; $('pwUser').value = me.email || me.username || '';
-  $('acEmail').textContent = me.email ? `Du meldest dich mit ${me.email} an.` : 'Für dein Konto ist noch keine E-Mail-Adresse hinterlegt.';
+  $('acEmail').textContent = me.email ? `Du meldest dich mit ${me.email} an.` : `Du meldest dich mit dem Benutzernamen „${me.username}“ an. Ohne E-Mail-Adresse gibt es keinen Link bei vergessenem Passwort. Hinterlegst du eine, gilt nur noch die Adresse.`;
   $('acPlayer').textContent = me.player ? `In Ergebnissen erscheinst du als „${me.player}“. Den Spielernamen änderst du unter Spieler.` : 'Mit deinem Konto ist kein Spieler verknüpft.';
   ['profileMsg', 'emailMsg', 'pwMsg', 'delMeMsg'].forEach(id => { $(id).textContent = ''; });
 }
