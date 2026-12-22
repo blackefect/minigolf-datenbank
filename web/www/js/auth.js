@@ -30,7 +30,11 @@ function authDone(title, text) { $('doneTitle').textContent = title; $('doneText
 
 const AUTH = {
   login: d => post('login', d),
-  register: async d => { const r = await post('register', d); authDone('Fast geschafft', `Wir haben eine Nachricht an ${r.email} geschickt. Öffne den Link darin, um dein Konto freizuschalten.`); },
+  register: async d => {
+    const r = await post('register', d);
+    authDone('Fast geschafft', r.username ? `Ein Admin schaltet dein Konto noch frei. Danach meldest du dich mit dem Benutzernamen „${r.username}“ an.`
+      : `Wir haben eine Nachricht an ${r.email} geschickt. Öffne den Link darin, um dein Konto freizuschalten.`);
+  },
   forgot: async d => { await post('password/forgot', d); authDone('Nachricht unterwegs', `Falls es zu ${d.email} ein Konto gibt, bekommst du gleich eine E-Mail mit einem Link.`); },
   password: d => post('password/reset', { ...d, token: linkToken }),
   confirm: d => post('register/confirm', { ...d, token: linkToken }),
@@ -46,6 +50,18 @@ $('auth').addEventListener('submit', async e => {
   finally { btn.disabled = false; }
 });
 $('auth').addEventListener('click', e => { const a = e.target.closest('[data-goto]'); if (a) { e.preventDefault(); showAuth(a.dataset.goto); } });
+
+// Registrierung mit E-Mail-Adresse oder nur mit Benutzername
+function setRegMode(mode) {
+  const f = document.querySelector('[data-auth=register]');
+  $('regMode').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-checked', b.dataset.mode === mode); });
+  for (const [name, on] of [['email', mode === 'mail'], ['username', mode === 'name']]) {
+    f[name].closest('label').classList.toggle('hidden', !on); f[name].required = on; if (!on) f[name].value = '';
+  }
+  $('regHint').classList.toggle('hidden', mode === 'mail');
+}
+$('regMode').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setRegMode(b.dataset.mode); });
+setRegMode('mail');
 
 // Links aus E-Mails: #confirm=…, #password=…, #email=…, #join=…; der Token verschwindet sofort aus der Adresszeile
 function openLink() {
@@ -76,6 +92,7 @@ async function enter(user) {
   if (me.player_id && !entry.players.length && enterable().some(p => p.id === me.player_id)) entry.players.push(me.player_id);
   renderEntry();
   await loadData();
+  if (isAdmin()) countRegistrations();
   if (pendingJoin) offerJoin();
 }
 function applyUser() {
@@ -85,7 +102,6 @@ function applyUser() {
   const initials = me.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   document.querySelectorAll('.avatar').forEach(a => { a.textContent = initials; });
   document.querySelectorAll('.need-courses').forEach(b => b.classList.toggle('hidden', !mayAddCourse()));
-  $('mailNotice').classList.toggle('hidden', !!me.email || isAdmin());   // ein Admin-Konto darf ohne Adresse auskommen
   applyMode();
 }
 $('logout').addEventListener('click', async () => {

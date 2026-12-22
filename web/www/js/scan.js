@@ -44,7 +44,7 @@ async function scanRead(blob) {
     const r = await post('import/handwriting', { image: await photoToJpeg(blob), holes: entryCourse().holes });
     if (!r.columns.length) { $('scanResult').classList.add('hidden'); $('scanSave').disabled = true;
       return msg('Auf dem Foto wurde keine Runde gefunden. Fotografiere den ganzen Zettel möglichst gerade und bei gutem Licht. Prüfe auch, ob die richtige Anlage gewählt ist.', false, 'scanMsg'); }
-    // Vorschlag: bereits ausgewählte Spieler der Reihe nach, sonst nur eine eindeutige Zuordnung
+    // Vorschlag: ausgewählte Spieler der Reihe nach, wenn die Anzahl passt, sonst nur der erste
     const ps = scanPlayers(), picked = ps.filter(p => entry.players.includes(p.id));
     scan.columns = r.columns.map((c, i) => ({ ...c, pid: (r.columns.length === picked.length || i === 0 ? picked[i]?.id : null) || '' }));
     const open = scan.columns.reduce((a, c) => a + c.sure.filter(s => !s).length, 0);
@@ -55,7 +55,7 @@ async function scanRead(blob) {
 }
 function scanRender() {
   const c = entryCourse(), cols = scan.columns, ps = scanPlayers();
-  $('scanTable').innerHTML = `<thead><tr><th>Bahn</th>${cols.map((x, k) => `<th><select data-k="${k}" aria-label="Spieler für Spalte ${k + 1}"><option value="">Spieler wählen</option>${ps.map(p =>
+  $('scanTable').innerHTML = `<thead><tr><th>Bahn</th>${cols.map((x, k) => `<th><select data-k="${k}" aria-label="Spieler für Spalte ${k + 1}"><option value="">Nicht übernehmen</option>${ps.map(p =>
       `<option value="${p.id}" ${p.id === x.pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></th>`).join('')}</tr></thead>
     <tbody>${Array.from({ length: c.holes }, (_, h) => `<tr><td><b>${h + 1}</b></td>${cols.map((x, k) => `<td>${x.images[h] ? `<img class="crop" src="${x.images[h]}" alt="">` : ''}<input data-k="${k}" data-h="${h}" inputmode="numeric" maxlength="1"
       value="${x.strokes[h] ?? ''}" class="${!x.strokes[h] ? 'bad' : x.sure[h] ? '' : 'unsure'}" aria-label="Spalte ${k + 1}, Bahn ${h + 1}"></td>`).join('')}</tr>`).join('')}</tbody>

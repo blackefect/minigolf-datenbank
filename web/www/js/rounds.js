@@ -1,6 +1,6 @@
 // --- Runden (sortierbar) ---
 let rounds = [], sortKey = 'played_on', sortAsc = false;
-const ROUND_COLS = [['played_on', 'Datum'], ['player', 'Spieler'], ['course', 'Anlage'], ['total', 'Gesamt', 1], ['aces', 'Asse', 1]];
+const ROUND_COLS = [['played_on', 'Datum'], ['course', 'Anlage'], ['total', 'Gesamt', 1], ['aces', 'Asse', 1]];
 function renderRounds() {
   const dir = sortAsc ? 1 : -1;
   const sorted = [...rounds].sort((a, b) => {
@@ -12,13 +12,13 @@ function renderRounds() {
     ? '<tr>' + ROUND_COLS.map(([k, l, n]) => `<th class="sort${n ? ' num' : ''}${k === sortKey ? ' on' + (sortAsc ? ' asc' : '') : ''}" data-sort="${k}">${l}</th>`).join('') + '<th></th></tr>' +
       sorted.map(r => `<tr class="rrow" data-rid="${r.id}"><td style="white-space:nowrap">${fmtDate(r.played_on)}${r.can_edit
           ? `<button type="button" class="kind ${r.kind}" data-kindid="${r.id}" title="Rundenart umschalten">${KIND_LABEL[r.kind]}</button>`
-          : `<span class="kind ${r.kind}">${KIND_LABEL[r.kind]}</span>`}</td><td>${esc(r.player)}</td>
+          : `<span class="kind ${r.kind}">${KIND_LABEL[r.kind]}</span>`}</td>
         <td>${courseName(r.course, r.location)}${r.tournament_id ? `<div class="strokes">${esc(r.tournament || 'Turnier')} · Runde ${r.tournament_round}</div>` : ''}<div class="strokes">${strokeLine(r.strokes)}</div>${r.note ? `<div class="strokes">${esc(r.note)}</div>` : ''}</td>
         <td class="num"><b>${r.total}</b></td><td class="num">${r.aces}</td>
         <td class="num">${r.can_edit ? `<button class="del" data-id="${r.id}">Löschen</button>` : ''}</td></tr>`).join('')
     : '<tr><td class="empty">Keine Runden im gewählten Zeitraum.</td></tr>';
-  $('ovRecent').innerHTML = table(['Datum', 'Spieler', 'Anlage', '#Gesamt', '#Asse'], rounds.slice(0, 5).map(r =>
-    `<tr class="rrow" data-rid="${r.id}"><td style="white-space:nowrap">${fmtDate(r.played_on)}<span class="kind ${r.kind}">${KIND_LABEL[r.kind]}</span></td><td>${esc(r.player)}</td><td>${esc(r.course)}</td><td class="num"><b>${r.total}</b></td><td class="num">${r.aces}</td></tr>`));
+  $('ovRecent').innerHTML = table(['Datum', 'Anlage', '#Gesamt', '#Asse'], rounds.slice(0, 5).map(r =>
+    `<tr class="rrow" data-rid="${r.id}"><td style="white-space:nowrap">${fmtDate(r.played_on)}<span class="kind ${r.kind}">${KIND_LABEL[r.kind]}</span></td><td>${esc(r.course)}</td><td class="num"><b>${r.total}</b></td><td class="num">${r.aces}</td></tr>`));
 }
 
 $('rounds').addEventListener('click', async e => {
@@ -66,12 +66,18 @@ async function openRound(id, back = false) {
     `<h3>Scorekarte</h3>${parts.join('')}` +
     (avg ? '' : '<p class="muted" style="margin:0">Eigener Bahnschnitt erscheint ab zwei Runden auf dieser Anlage.</p>') +
     (r.mates.length ? `<h3>Mitspieler</h3><div class="mates">${r.mates.map(m => `${rl(m.id, esc(m.player))} <b>${m.total}</b>${m.aces ? ` <span class="muted">· ${m.aces} ${m.aces === 1 ? 'Ass' : 'Asse'}</span>` : ''}`).map(x => `<span>${x}</span>`).join('')}</div>` : '') +
-    `<div class="actions" style="margin-top:16px">${roundStack.length > 1 ? '<button type="button" class="ghost" data-rback>Zurück</button>' : ''}<button type="button" data-rclose>Schließen</button></div>`;
+    `<div class="actions" style="margin-top:16px">${roundStack.length > 1 ? '<button type="button" class="ghost" data-rback>Zurück</button>' : ''}${r.can_edit ? `<button type="button" class="ghost" data-rdel="${r.id}">Löschen</button>` : ''}<button type="button" data-rclose>Schließen</button></div>`;
   if (!$('roundDlg').open) $('roundDlg').showModal();
   $('roundDlg').querySelector('[data-rclose]').focus({ preventScroll: true });
   $('roundDlg').scrollTop = 0;
 }
-$('roundDlg').addEventListener('click', e => {
+$('roundDlg').addEventListener('click', async e => {
+  const { rdel } = e.target.dataset;
+  if (rdel) {
+    if (!confirm('Diese Runde endgültig löschen?')) return;
+    try { await del('rounds/' + rdel); } catch (err) { return alert(err.message); }
+    $('roundDlg').close(); return reload();
+  }
   if (e.target === $('roundDlg') || e.target.closest('[data-rclose]')) return $('roundDlg').close();   // Klick daneben schließt
   if (e.target.closest('[data-rback]')) { roundStack.pop(); openRound(roundStack[roundStack.length - 1], true); }
 });

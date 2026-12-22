@@ -53,9 +53,13 @@ const tilesHtml = items => '<div class="tiles">' + items.map(([v, l, d]) =>
 
 // --- Seiten ---
 const TABS = { overview: 'Übersicht', rounds: 'Runden', entry: 'Runde erfassen', tournaments: 'Turniere', timeline: 'Verlauf', players: 'Spieler',
-               courses: 'Anlagen', sharing: 'Teilen', account: 'Mein Konto', users: 'Benutzer', settings: 'Einstellungen' };
+               courses: 'Anlagen', sharing: 'Gruppen', account: 'Mein Konto', users: 'Benutzer', settings: 'Einstellungen' };
 const NO_FILTER = ['entry', 'tournaments', 'sharing', 'account', 'users', 'settings'];
 const currentTab = () => location.hash.slice(1);
+function showFilters() {           // eine geöffnete Gruppe lässt sich ebenfalls filtern
+  const page = document.body.dataset.page;
+  $('filterBar').classList.toggle('hidden', NO_FILTER.includes(page) && !(page === 'sharing' && groupSel));
+}
 function showTab(name) {
   if (!TABS[name] || (name === 'entry' && !canEdit()) || (['users', 'settings'].includes(name) && !isAdmin())) name = 'overview';
   const changed = document.body.dataset.page !== name;
@@ -64,7 +68,7 @@ function showTab(name) {
   document.querySelectorAll('[data-nav]').forEach(b => { const on = b.dataset.nav === name; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   $('moreBtn').classList.toggle('on', !['overview', 'rounds', 'entry', 'tournaments'].includes(name));
   $('pageTitle').textContent = TABS[name];
-  $('filterBar').classList.toggle('hidden', NO_FILTER.includes(name));
+  showFilters();
   closeMore();
   ({ users: loadUsers, settings: loadSettings, sharing: loadSharing, account: renderAccount })[name]?.();
   hideTip(); setTimeout(redrawCharts);

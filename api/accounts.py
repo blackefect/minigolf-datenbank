@@ -1,4 +1,4 @@
-"""Anmeldung per E-Mail, Registrierung, Passwort-Links und Benutzerverwaltung."""
+"""Anmeldung mit E-Mail-Adresse oder Benutzername, Registrierung, Passwort-Links und Benutzerverwaltung."""
 import hashlib
 import hmac
 import re
@@ -10,11 +10,14 @@ import psycopg
 import mail
 import settings
 from core import ApiError, current_user, db, hit, hits, limit, opt_int, q, request, sha, text, uid
+from players import NO_ACCOUNT
 
 ROLES = {"guest": 0, "member": 1, "admin": 2}
 ROLE_NAMES = {"admin": "Admin", "member": "Mitglied", "guest": "Gast"}
-REGISTER_HOURS, PASSWORD_HOURS, INVITE_HOURS, EMAIL_HOURS = 48, 2, 24 * 7, 24
+REGISTER_HOURS, WAITING_HOURS, PASSWORD_HOURS, INVITE_HOURS, EMAIL_HOURS = 48, 24 * 14, 2, 24 * 7, 24
 WINDOW = 600
+ADMIN_NEEDS_EMAIL = "Ein Admin-Konto braucht eine E-Mail-Adresse"
+EMAIL_TAKEN, USERNAME_TAKEN = "Für diese E-Mail-Adresse gibt es bereits ein Konto", "Dieser Benutzername ist schon vergeben"
 
 
 # --- Passwörter -----------------------------------------------------------
@@ -50,6 +53,20 @@ def valid_email(value):
     if len(value) > 200 or not settings.EMAIL_RE.fullmatch(value) or "." not in value.split("@")[1]:
         raise ApiError(400, "Bitte eine gültige E-Mail-Adresse eingeben")
     return value
+
+
+def valid_username(value):
+    value = str(value or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9._-]{2,32}", value):
+        raise ApiError(400, "Benutzername: 2 bis 32 Zeichen, nur Buchstaben a bis z, Ziffern, Punkt, Binde- und Unterstrich")
+    return value
+
+
+def login_fields(body):
+    """Womit sich ein neues Konto anmeldet: (E-Mail-Adresse, None) oder (None, Benutzername)."""
+    if body.get("username") and not body.get("email"):
+        return None, valid_username(body["username"])
+    return valid_email(body.get("email")), None
 
 
 # --- Sitzung ----------------------------------------------------------------
@@ -111,12 +128,14 @@ def me(_):
 # --- Registrierung ----------------------------------------------------------
 
 def register(body):
-    """Registrierung vormerken. Die Antwort ist immer gleich, damit sie nicht verrät, ob es ein Konto gibt."""
+    """Registrierung vormerken. Bei E-Mail-Adressen ist die Antwort immer gleich, damit sie nicht verrät, ob es ein Konto gibt."""
     if not settings.get("registration_enabled"):
         raise ApiError(403, "Die Registrierung ist derzeit nicht freigeschaltet")
-    limit(("register", request.ip), 5, 3600)
-    email, name = valid_email(body.get("email")), text(body, "name", 60, "Der Name")
-    pw_hash, token = hash_pw(valid_pw(body.get("password"))), secrets.token_urlsafe(32)
+    (email, username), name, password = login_fields(body), text(body, "name", 60, "Der Name"), valid_pw(body.get("password"))
+    limit(("register", request.ip), 5, 3600)                 # erst nach der Prüfung, damit Tippfehler nicht zählen
+    pw_hash, token = hash_pw(password), secrets.token_urlsafe(32)
+    if username:
+        return _register_username(username, name, pw_hash)
     url = mail.link("confirm", token)
     answer = {"ok": True, "email": email}
     if hits(("mail", email), 3600) >= 4:
@@ -141,16 +160,45 @@ def register(body):
     return answer
 
 
-def _create_account(conn, email, name, pw_hash, role="member", with_player=True):
+def _register_username(username, name, pw_hash):
+    """Ohne E-Mail-Adresse gibt es nichts zu bestätigen; stattdessen schaltet ein Admin das Konto frei."""
     try:
-        user_id = conn.execute("INSERT INTO users(email, display_name, pw_hash, role) VALUES (%s,%s,%s,%s) RETURNING id",
-                               (email, name, pw_hash, role)).fetchone()["id"]
+        with db() as conn:
+            conn.execute("DELETE FROM registrations WHERE expires < now()")
+            if conn.execute("SELECT 1 FROM users WHERE username=%s", (username,)).fetchone():
+                raise ApiError(409, USERNAME_TAKEN)
+            conn.execute("INSERT INTO registrations(username, name, pw_hash, token_hash, expires) "
+                         "VALUES (%s,%s,%s,%s, now() + make_interval(hours => %s))",
+                         (username, name, pw_hash, sha(secrets.token_urlsafe(32)), WAITING_HOURS))
     except psycopg.errors.UniqueViolation:
-        raise ApiError(409, "Für diese E-Mail-Adresse gibt es bereits ein Konto")
-    conn.execute("DELETE FROM registrations WHERE email=%s", (email,))
-    if with_player:
-        pid = conn.execute("INSERT INTO players(name, owner_id) VALUES (%s,%s) RETURNING id", (name, user_id)).fetchone()["id"]
+        raise ApiError(409, USERNAME_TAKEN)
+    if hits("mail-admins", 3600) < 4:
+        hit("mail-admins")
+        for a in q("SELECT email FROM users WHERE role='admin' AND active AND email IS NOT NULL"):
+            mail.send(a["email"], f"Neue Registrierung bei {settings.get('title')}",
+                      [f"{name} möchte ein Konto ohne E-Mail-Adresse, der Benutzername ist {username}.",
+                       "Schalte das Konto unter „Benutzer“ frei oder verwirf die Registrierung."],
+                      ("Registrierung ansehen", f"{settings.get('public_url')}/#users"))
+    return {"ok": True, "username": username}
+
+
+def _ensure_player(conn, user_id):
+    """Eigenen Spieler anlegen, falls das Konto noch keinen hat."""
+    u = conn.execute("SELECT display_name, player_id FROM users WHERE id=%s", (user_id,)).fetchone()
+    if not u["player_id"]:
+        pid = conn.execute("INSERT INTO players(name) VALUES (%s) RETURNING id", (u["display_name"],)).fetchone()["id"]
         conn.execute("UPDATE users SET player_id=%s WHERE id=%s", (pid, user_id))
+
+
+def _create_account(conn, email, username, name, pw_hash, role="member", with_player=True):
+    try:
+        user_id = conn.execute("INSERT INTO users(email, username, display_name, pw_hash, role) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+                               (email, username, name, pw_hash, role)).fetchone()["id"]
+    except psycopg.errors.UniqueViolation:
+        raise ApiError(409, USERNAME_TAKEN if username else EMAIL_TAKEN)
+    conn.execute("DELETE FROM registrations WHERE email=%s OR username=%s", (email, username))
+    if with_player:
+        _ensure_player(conn, user_id)
     return user_id
 
 
@@ -158,28 +206,28 @@ def confirm_registration(body):
     """Konto anlegen. Das Passwort wird mit abgefragt: Wer eine fremde Adresse registriert,
     kann so nicht darauf hoffen, dass deren Besitzer das Konto für ihn freischaltet."""
     limit(("confirm", request.ip), 20, WINDOW)
-    r = q("SELECT * FROM registrations WHERE token_hash=%s AND expires > now()", (sha(str(body.get("token") or "")),), one=True)
+    r = q("SELECT * FROM registrations WHERE token_hash=%s AND email IS NOT NULL AND expires > now()", (sha(str(body.get("token") or "")),), one=True)
     if not r:
         raise ApiError(400, "Der Link ist abgelaufen oder wurde schon verwendet. Bitte erneut registrieren.")
     if not check_pw(body.get("password"), r["pw_hash"]):
         raise ApiError(400, "Das Passwort stimmt nicht mit dem aus der Registrierung überein")
     with db() as conn:
-        user_id = _create_account(conn, r["email"], r["name"], r["pw_hash"])
+        user_id = _create_account(conn, r["email"], None, r["name"], r["pw_hash"])
     return open_session(user_id)
 
 
 def list_registrations(_):
-    return q("SELECT id, email, name, created, expires FROM registrations WHERE expires > now() ORDER BY created DESC")
+    return q("SELECT id, email, username, name, created, expires FROM registrations WHERE expires > now() ORDER BY created DESC")
 
 
 def approve_registration(_, rid):
-    """Registrierung ohne E-Mail-Bestätigung freigeben (z. B. solange nur der Testserver aktiv ist)."""
+    """Konto freischalten: Registrierungen ohne E-Mail-Adresse, oder wenn die Bestätigung per E-Mail nicht möglich ist."""
     r = q("SELECT * FROM registrations WHERE id=%s", (int(rid),), one=True)
     if not r:
         raise ApiError(404, "Registrierung nicht gefunden")
     with db() as conn:
-        _create_account(conn, r["email"], r["name"], r["pw_hash"])
-    return {"email": r["email"]}
+        _create_account(conn, r["email"], r["username"], r["name"], r["pw_hash"])
+    return {"name": r["name"]}
 
 
 def delete_registration(_, rid):
@@ -239,8 +287,15 @@ def _require_password(body, key="password"):
         raise ApiError(400, "Das Passwort ist falsch")
 
 
+def _rename(conn, user_id, name):
+    """Der Name des Kontos ist auch der Name des Spielers."""
+    conn.execute("UPDATE users SET display_name=%s WHERE id=%s", (name, user_id))
+    conn.execute("UPDATE players SET name=%s WHERE id=(SELECT player_id FROM users WHERE id=%s)", (name, user_id))
+
+
 def update_me(body):
-    q("UPDATE users SET display_name=%s WHERE id=%s", (text(body, "name", 60, "Der Name"), uid()))
+    with db() as conn:
+        _rename(conn, uid(), text(body, "name", 60, "Der Name"))
     return public_user(q(USER_SQL + " WHERE u.id=%s", (uid(),), one=True))
 
 
@@ -278,7 +333,7 @@ def confirm_email(body):
 
 def delete_me(body):
     _require_password(body)
-    result = _delete_account(uid(), keep_for=None)
+    result = _delete_account(uid())
     request.set_cookie = ""
     return result
 
@@ -299,50 +354,49 @@ def _role(body):
 
 
 def _link_player(conn, user_id, pid):
-    """Spieler an ein Konto übergeben. Hat das Konto schon einen eigenen Spieler gleichen Namens
-    (bei der Registrierung angelegt), werden dessen Ergebnisse zusammengeführt."""
-    u = conn.execute("SELECT player_id FROM users WHERE id=%s FOR UPDATE", (user_id,)).fetchone()
-    if pid == u["player_id"]:
-        return
-    if pid is None:
-        conn.execute("UPDATE users SET player_id=NULL WHERE id=%s", (user_id,))
-        return
-    p = conn.execute("SELECT id, name FROM players WHERE id=%s AND id IN (SELECT my_players(%s) UNION SELECT my_players(%s))",
-                     (pid, uid(), user_id)).fetchone()
+    """Spieler ohne Konto an ein Konto übergeben. Hat das Konto schon eigene Ergebnisse, werden beide zusammengeführt."""
+    u = conn.execute("SELECT player_id, display_name FROM users WHERE id=%s FOR UPDATE", (user_id,)).fetchone()
+    p = conn.execute(f"SELECT id, name FROM players p WHERE id=%s AND {NO_ACCOUNT} FOR UPDATE", (pid,)).fetchone()
     if not p:
-        raise ApiError(400, "Dieser Spieler gehört bereits zu einem anderen Konto")
-    if conn.execute("SELECT 1 FROM users WHERE player_id=%s AND id<>%s", (pid, user_id)).fetchone():
-        raise ApiError(409, "Dieser Spieler ist bereits mit einem anderen Konto verknüpft")
-    old = conn.execute("SELECT id FROM players WHERE owner_id=%s AND name=%s AND id<>%s", (user_id, p["name"], pid)).fetchone()
-    try:
-        if old:
-            conn.execute("UPDATE rounds SET player_id=%s WHERE player_id=%s", (pid, old["id"]))
-            conn.execute("INSERT INTO tournament_players(tournament_id, player_id, round_count) "
-                         "SELECT tournament_id, %s, round_count FROM tournament_players WHERE player_id=%s ON CONFLICT DO NOTHING",
-                         (pid, old["id"]))
-            conn.execute("DELETE FROM players WHERE id=%s", (old["id"],))
-    except psycopg.errors.UniqueViolation:
-        raise ApiError(409, f"„{p['name']}“ hat in beiden Konten Ergebnisse für dieselbe Turnierrunde. Bitte zuerst eine davon löschen.")
-    conn.execute("DELETE FROM shares WHERE player_id=%s AND created_by<>%s", (pid, user_id))
-    conn.execute("UPDATE players SET owner_id=%s WHERE id=%s", (user_id, pid))
+        raise ApiError(409, "Dieser Spieler gehört bereits zu einem Konto")
+    conn.execute("DELETE FROM shares WHERE player_id=%s", (pid,))
     conn.execute("UPDATE users SET player_id=%s WHERE id=%s", (pid, user_id))
+    conn.execute("UPDATE players SET name=%s WHERE id=%s", (u["display_name"], pid))
+    if not u["player_id"]:
+        return
+    try:
+        conn.execute("UPDATE rounds SET player_id=%s WHERE player_id=%s", (pid, u["player_id"]))
+    except psycopg.errors.UniqueViolation:
+        raise ApiError(409, f"Für „{p['name']}“ und das Konto gibt es Ergebnisse in derselben Turnierrunde. Bitte zuerst eines davon löschen.")
+    conn.execute("INSERT INTO tournament_players(tournament_id, player_id, round_count) "
+                 "SELECT tournament_id, %s, round_count FROM tournament_players WHERE player_id=%s ON CONFLICT DO NOTHING", (pid, u["player_id"]))
+    conn.execute("UPDATE shares SET player_id=%s WHERE player_id=%s", (pid, u["player_id"]))
+    conn.execute("DELETE FROM players WHERE id=%s", (u["player_id"],))
 
 
 def add_user(body):
-    """Konto anlegen und per E-Mail einladen; das Passwort setzt die Person selbst."""
-    email, name, role = valid_email(body.get("email")), text(body, "name", 60, "Der Name"), _role(body)
-    pid = opt_int(body.get("player_id"), "Spieler")
-    mail.link("password", "")                          # früh prüfen, ob Links möglich sind
+    """Konto anlegen: mit E-Mail-Adresse kommt eine Einladung, das Passwort setzt die Person selbst;
+    ohne Adresse gelten Benutzername und Startpasswort. Auf Wunsch gleich mit Ergebnissen eines Spielers ohne Konto und in einer Gruppe."""
+    (email, username), name, role = login_fields(body), text(body, "name", 60, "Der Name"), _role(body)
+    pid, gid = opt_int(body.get("player_id"), "Spieler"), opt_int(body.get("group_id"), "Gruppe")
+    if username and role == "admin":
+        raise ApiError(400, ADMIN_NEEDS_EMAIL)
+    if email:
+        mail.link("password", "")                      # früh prüfen, ob Links möglich sind
+    pw_hash = hash_pw(valid_pw(body.get("password")) if username else secrets.token_urlsafe(32))
     with db() as conn:
-        user_id = _create_account(conn, email, name, hash_pw(secrets.token_urlsafe(32)), role, with_player=not pid and role != "guest")
+        user_id = _create_account(conn, email, username, name, pw_hash, role, with_player=role != "guest" and not pid)
         if pid:
             _link_player(conn, user_id, pid)
-        url = mail.link("password", _new_token(conn, user_id, "password", INVITE_HOURS))
+        if gid and not conn.execute("INSERT INTO group_members(group_id, user_id) SELECT group_id, %s FROM group_members "
+                                    "WHERE group_id=%s AND user_id=%s RETURNING 1", (user_id, gid, uid())).fetchone():
+            raise ApiError(404, "Gruppe nicht gefunden")
+        url = email and mail.link("password", _new_token(conn, user_id, "password", INVITE_HOURS))
     title = settings.get("title")
-    error = mail.send_now(email, f"Einladung zu {title}",
-                          [f"Hallo {name}, für dich wurde ein Konto bei {title} angelegt. Lege jetzt dein Passwort fest.",
-                           "Der Link gilt sieben Tage."], ("Passwort festlegen", url))
-    return {"id": user_id, "name": name, "mail_error": error}
+    error = email and mail.send_now(email, f"Einladung zu {title}",
+                                    [f"Hallo {name}, für dich wurde ein Konto bei {title} angelegt. Lege jetzt dein Passwort fest.",
+                                     "Der Link gilt sieben Tage."], ("Passwort festlegen", url))
+    return {"id": user_id, "name": name, "mail_error": error or None}
 
 
 def _admins_left(conn, exclude_id):
@@ -353,38 +407,49 @@ def update_user(body, user_id):
     user_id, sets = int(user_id), {}
     if "role" in body:
         sets["role"] = _role(body)
-    if "name" in body:
-        sets["display_name"] = text(body, "name", 60, "Der Name")
     if body.get("email"):
         sets["email"] = valid_email(body["email"])
+    if body.get("username"):
+        sets["username"] = valid_username(body["username"])
     if "active" in body:
         sets["active"] = bool(body["active"])
         if user_id == uid() and not sets["active"]:
             raise ApiError(409, "Das eigene Konto kann nicht gesperrt werden")
+    if body.get("password"):
+        sets["pw_hash"] = hash_pw(valid_pw(body["password"]))
+        if user_id == uid():
+            raise ApiError(409, "Dein eigenes Passwort änderst du unter „Mein Konto“")
     try:
         with db() as conn:
-            old = conn.execute("SELECT email, role FROM users WHERE id=%s FOR UPDATE", (user_id,)).fetchone()
+            old = conn.execute("SELECT email, username, role FROM users WHERE id=%s FOR UPDATE", (user_id,)).fetchone()
             if not old:
                 raise ApiError(404, "Benutzer nicht gefunden")
-            if old["role"] == "admin" and sets.get("role", "admin") != "admin" and not (old["email"] or "email" in sets):
-                raise ApiError(409, "Ohne E-Mail-Adresse bleibt das Konto Admin. Hinterlege zuerst eine Adresse")
+            email = sets.get("email") or old["email"]
+            if email and ("pw_hash" in sets or "username" in sets):
+                raise ApiError(409, "Wer eine E-Mail-Adresse hat, meldet sich damit an und setzt sein Passwort selbst über „Passwort vergessen“")
+            if not email and old["role"] != "admin" and sets.get("role") == "admin":
+                raise ApiError(409, ADMIN_NEEDS_EMAIL)
             if (sets.get("role", "admin") != "admin" or not sets.get("active", True)) and not _admins_left(conn, user_id):
                 raise ApiError(409, "Es muss mindestens ein Admin bestehen bleiben")
             if sets:
                 conn.execute(f"UPDATE users SET {', '.join(f'{k}=%s' for k in sets)} WHERE id=%s", (*sets.values(), user_id))
-            if "player_id" in body:
+            if "name" in body:
+                _rename(conn, user_id, text(body, "name", 60, "Der Name"))
+            if body.get("player_id") not in (None, "", "new"):
                 _link_player(conn, user_id, opt_int(body["player_id"], "Spieler"))
-            if sets.get("active") is False:
+            elif body.get("player_id") == "new" or sets.get("role") == "member":
+                _ensure_player(conn, user_id)
+            if sets.get("active") is False or "pw_hash" in sets:
                 conn.execute("DELETE FROM sessions WHERE user_id=%s", (user_id,))
     except psycopg.errors.UniqueViolation:
-        raise ApiError(409, "Für diese E-Mail-Adresse gibt es bereits ein Konto")
+        raise ApiError(409, USERNAME_TAKEN if "username" in sets else EMAIL_TAKEN)
     return {"id": user_id}
 
 
-def _delete_account(user_id, keep_for):
-    """Konto löschen. keep_for: Konto, das Spieler und Ergebnisse übernimmt; None löscht sie mit."""
+def _delete_account(user_id, keep=False):
+    """Konto löschen. keep: Der Spieler bleibt mit seinen Ergebnissen ohne Konto bestehen und kann später übergeben werden."""
     with db() as conn:
-        u = conn.execute("SELECT id, display_name, role, player_id FROM users WHERE id=%s FOR UPDATE", (user_id,)).fetchone()
+        u = conn.execute("SELECT id, username, display_name, role, player_id FROM users WHERE id=%s FOR UPDATE", (user_id,)).fetchone()
         if not u:
             raise ApiError(404, "Benutzer nicht gefunden")
         if u["role"] == "admin" and not _admins_left(conn, user_id):
@@ -393,19 +458,13 @@ def _delete_account(user_id, keep_for):
         conn.execute("""UPDATE groups g SET owner_id = m.user_id
                         FROM (SELECT DISTINCT ON (group_id) group_id, user_id FROM group_members WHERE user_id<>%s ORDER BY group_id, joined) m
                         WHERE g.owner_id=%s AND m.group_id = g.id""", (user_id, user_id))
-        if keep_for:
-            for p in conn.execute("SELECT id, name FROM players WHERE owner_id=%s OR id=%s", (user_id, u["player_id"])).fetchall():
-                name, n = p["name"], 2
-                while conn.execute("SELECT 1 FROM players WHERE owner_id=%s AND name=%s", (keep_for, name)).fetchone():
-                    name, n = f"{p['name']} ({n})", n + 1
-                conn.execute("UPDATE players SET owner_id=%s, name=%s WHERE id=%s", (keep_for, name, p["id"]))
-            for table in ("rounds", "tournaments"):
-                conn.execute(f"UPDATE {table} SET created_by=%s WHERE created_by=%s", (keep_for, user_id))
+        if keep:
+            conn.execute("UPDATE tournaments SET created_by=%s WHERE created_by=%s", (uid(), user_id))
         else:
-            conn.execute("DELETE FROM players p WHERE p.id=%s OR (p.owner_id=%s AND NOT EXISTS "
-                         "(SELECT 1 FROM users x WHERE x.player_id = p.id AND x.id<>%s))", (u["player_id"], user_id, user_id))
+            conn.execute("DELETE FROM players WHERE id=%s", (u["player_id"],))
             conn.execute("DELETE FROM tournaments t WHERE t.created_by=%s AND NOT EXISTS "
                          "(SELECT 1 FROM tournament_players tp WHERE tp.tournament_id = t.id)", (user_id,))
+        conn.execute("DELETE FROM shares WHERE user_id IS NULL AND email=%s", (u["username"],))     # der Benutzername wird wieder frei
         conn.execute("DELETE FROM users WHERE id=%s", (user_id,))
     return {"deleted": user_id, "name": u["display_name"]}
 
@@ -414,35 +473,31 @@ def delete_user(params, user_id):
     user_id = int(user_id)
     if user_id == uid():
         raise ApiError(409, "Das eigene Konto löschst du unter „Mein Konto“")
-    return _delete_account(user_id, keep_for=uid() if params.get("keep") == "1" else None)
+    return _delete_account(user_id, keep=params.get("keep") == "1")
 
 
 # --- Kommandozeile ------------------------------------------------------------------
 
 def _save_account(conn, login, password, role, name=""):
-    """Konto anlegen oder Passwort, Rolle und Sperre zurücksetzen. Mit @ gilt login als E-Mail-Adresse, sonst als
-    Benutzername: So gibt es höchstens ein Konto, immer Admin und ohne eigenen Spieler."""
+    """Konto anlegen oder Passwort, Rolle und Sperre zurücksetzen. Mit @ gilt login als E-Mail-Adresse, sonst als Benutzername.
+    Admin ohne E-Mail-Adresse kann nur ein Konto sein; es bekommt keinen eigenen Spieler."""
     login, name = str(login or "").strip().lower(), name.strip()[:60]
-    if "@" in login:
-        email, pw_hash = valid_email(login), hash_pw(valid_pw(password))
-        if not conn.execute("UPDATE users SET pw_hash=%s, role=%s, active=true WHERE email=%s RETURNING id", (pw_hash, role, email)).fetchone():
-            _create_account(conn, email, name or email.split("@")[0], pw_hash, role)
-        return login
-    if not re.fullmatch(r"[a-z0-9._-]{2,32}", login):
-        raise ApiError(400, "Benutzername: 2 bis 32 Zeichen, nur Buchstaben a bis z, Ziffern, Punkt, Binde- und Unterstrich")
-    if role != "admin":
-        raise ApiError(400, "Nur ein Admin kann ein Konto ohne E-Mail-Adresse haben")
+    email, username = (valid_email(login), None) if "@" in login else (None, valid_username(login))
     pw_hash = hash_pw(valid_pw(password))
     conn.execute("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE")
-    found = conn.execute("SELECT id, username, email FROM users WHERE email IS NULL OR username=%s ORDER BY username<>%s", (login, login)).fetchone()
-    if not found:
-        conn.execute("INSERT INTO users(username, display_name, pw_hash, role) VALUES (%s,%s,%s,'admin')", (login, name or login, pw_hash))
-    elif found["username"] != login:
-        raise ApiError(409, f"Es gibt schon ein Konto ohne E-Mail-Adresse, der Benutzername ist „{found['username']}“")
-    elif found["email"]:
-        raise ApiError(409, "Dieser Benutzername gehört zu einem Konto, das sich mit seiner E-Mail-Adresse anmeldet")
+    found = conn.execute("SELECT id, email FROM users WHERE email=%s OR username=%s", (email, username)).fetchone()
+    if username:
+        if found and found["email"]:
+            raise ApiError(409, "Dieser Benutzername gehört zu einem Konto, das sich mit seiner E-Mail-Adresse anmeldet")
+        other = conn.execute("SELECT username FROM users WHERE email IS NULL AND role='admin' AND username<>%s", (username,)).fetchone()
+        if other and role == "admin":
+            raise ApiError(409, f"Es gibt schon ein Admin-Konto ohne E-Mail-Adresse, der Benutzername ist „{other['username']}“")
+    if found:
+        conn.execute("UPDATE users SET pw_hash=%s, role=%s, active=true WHERE id=%s", (pw_hash, role, found["id"]))
+        if role == "member":
+            _ensure_player(conn, found["id"])
     else:
-        conn.execute("UPDATE users SET pw_hash=%s, role='admin', active=true WHERE id=%s", (pw_hash, found["id"]))
+        _create_account(conn, email, username, name or login.split("@")[0], pw_hash, role, with_player=role != "guest" and not (username and role == "admin"))
     return login
 
 

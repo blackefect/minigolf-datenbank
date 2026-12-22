@@ -1,63 +1,62 @@
-"""Ergebnisse teilen: Freigaben an einzelne Personen und Gruppen."""
+"""Ergebnisse teilen: Gruppen (alle sehen alles und erfassen füreinander) und Freigaben an einzelne Personen."""
 import secrets
 
 import psycopg
 
 import mail
 import settings
-from accounts import valid_email
-from core import ApiError, current_user, db, hit, hits, limit, opt_int, q, text, uid
+from accounts import login_fields
+from core import ApiError, current_user, db, hit, hits, limit, q, text, uid
+
+
+def _my_logins():
+    """E-Mail-Adresse und Benutzername; an beide kann eine Freigabe gerichtet sein."""
+    return [x for x in (current_user()["email"], current_user()["username"]) if x]
 
 
 def overview(_):
-    """Alles für die Seite „Teilen“: eigene Freigaben, erhaltene Freigaben und Gruppen."""
-    me, email = uid(), current_user()["email"]
-    given = q("""SELECT s.id, s.player_id, p.name AS player, s.email, s.group_id, g.name AS "group", s.can_enter,
-                        (s.user_id IS NOT NULL OR s.group_id IS NOT NULL) AS active
-                 FROM shares s JOIN players p ON p.id = s.player_id LEFT JOIN groups g ON g.id = s.group_id
-                 WHERE s.player_id IN (SELECT my_players(%s)) ORDER BY p.name, s.id""", (me,))
-    received = q("""SELECT s.id, p.name AS player, u.display_name AS "from", u.email AS from_email, s.can_enter, s.user_id IS NOT NULL AS active
-                    FROM shares s JOIN players p ON p.id = s.player_id JOIN users u ON u.id = s.created_by
-                    WHERE s.group_id IS NULL AND (s.user_id = %s OR (s.user_id IS NULL AND s.email = %s)) ORDER BY active, p.name""", (me, email))
+    """Alles für die Seite „Gruppen“: Gruppen mit Mitgliedern, eigene und erhaltene Freigaben."""
+    me = uid()
+    given = q("""SELECT id, email AS "to", can_enter, user_id IS NOT NULL AS active FROM shares
+                 WHERE player_id IN (SELECT my_players(%s)) ORDER BY id""", (me,))
+    received = q("""SELECT s.id, u.display_name AS "from", coalesce(u.email, u.username) AS from_login, s.can_enter, s.user_id IS NOT NULL AS active
+                    FROM shares s JOIN users u ON u.player_id = s.player_id
+                    WHERE s.user_id = %s OR (s.user_id IS NULL AND s.email = ANY(%s)) ORDER BY active, u.display_name""", (me, _my_logins()))
     groups = q("""SELECT g.id, g.name, g.owner_id = %s AS is_owner, g.invite_code FROM groups g
                   JOIN group_members m ON m.group_id = g.id AND m.user_id = %s ORDER BY g.name""", (me, me))
-    ids = [g["id"] for g in groups]
-    members = q("""SELECT m.group_id, m.user_id, u.display_name AS name, m.user_id = %s AS is_me,
-                          ARRAY(SELECT p.name FROM shares s JOIN players p ON p.id = s.player_id
-                                WHERE s.group_id = m.group_id AND s.created_by = m.user_id ORDER BY p.name) AS players
-                   FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ANY(%s) ORDER BY u.display_name""", (me, ids))
+    members = q("""SELECT m.group_id, m.user_id, u.display_name AS name, u.player_id, m.user_id = %s AS is_me, g.owner_id = m.user_id AS is_owner
+                   FROM group_members m JOIN users u ON u.id = m.user_id JOIN groups g ON g.id = m.group_id
+                   WHERE m.group_id = ANY(%s) ORDER BY u.display_name""", (me, [g["id"] for g in groups]))
     for g in groups:
         g["members"] = [m for m in members if m["group_id"] == g["id"]]
     return {"given": given, "received": received, "groups": groups}
 
 
-# --- Freigaben ------------------------------------------------------------------
+# --- Freigaben an einzelne Personen -------------------------------------------------
 
 def add_share(body):
-    pid, gid = opt_int(body.get("player_id"), "Spieler"), opt_int(body.get("group_id"), "Gruppe")
-    p = q("SELECT id, name FROM players WHERE id=%s AND id IN (SELECT my_players(%s))", (pid, uid()), one=True)
-    if not p:
-        raise ApiError(403, "Du kannst nur eigene Ergebnisse teilen")
-    can_enter = bool(body.get("can_enter"))
-    if gid:
-        _member(gid)
-        q("INSERT INTO shares(player_id, created_by, group_id, can_enter) VALUES (%s,%s,%s,%s) "
-          "ON CONFLICT (player_id, group_id) WHERE group_id IS NOT NULL DO UPDATE SET can_enter = EXCLUDED.can_enter",
-          (pid, uid(), gid, can_enter))
-        return {"ok": True}
-    email = valid_email(body.get("email"))
-    if email == current_user()["email"]:
-        raise ApiError(400, "Das ist deine eigene E-Mail-Adresse")
+    """Eigene Ergebnisse einer Person zeigen; to ist ihre E-Mail-Adresse oder ihr Benutzername."""
+    pid, to = current_user()["player_id"], str(body.get("to") or "").strip()
+    if not pid:
+        raise ApiError(409, "Mit deinem Konto ist kein Spieler verknüpft")
+    if not to:
+        raise ApiError(400, "Bitte eine E-Mail-Adresse oder einen Benutzernamen eingeben")
+    email, username = login_fields({"email": to} if "@" in to else {"username": to})
+    if (email or username) in _my_logins():
+        raise ApiError(400, "Das bist du selbst")
     limit(("share", uid()), 20, 3600)
+    if username and not q("SELECT 1 FROM users WHERE username=%s", (username,), one=True):
+        raise ApiError(404, f"Den Benutzernamen {username} gibt es nicht")
     try:
-        q("INSERT INTO shares(player_id, created_by, email, can_enter) VALUES (%s,%s,%s,%s)", (pid, uid(), email, can_enter))
+        q("INSERT INTO shares(player_id, created_by, email, can_enter) VALUES (%s,%s,%s,%s)", (pid, uid(), email or username, bool(body.get("can_enter"))))
     except psycopg.errors.UniqueViolation:
-        raise ApiError(409, f"„{p['name']}“ ist für {email} bereits freigegeben")
+        raise ApiError(409, f"Du teilst deine Ergebnisse bereits mit {email or username}")
     who = current_user()["display_name"]
-    _invite(email, f"{who} teilt Minigolf-Ergebnisse mit dir",
-            [f"{who} möchte dir die Ergebnisse von {p['name']} zeigen.",
-             f"Melde dich mit der Adresse {email} an und nimm die Freigabe unter „Teilen“ an."], ("Freigabe ansehen", _app("#sharing")))
-    return {"ok": True}
+    if email:
+        _invite(email, f"{who} teilt Minigolf-Ergebnisse mit dir",
+                [f"{who} möchte dir die eigenen Minigolf-Ergebnisse zeigen.",
+                 f"Melde dich mit der Adresse {email} an und nimm die Freigabe unter „Gruppen“ an."], ("Freigabe ansehen", _app("#sharing")))
+    return {"ok": True, "to": email or username}
 
 
 def _app(anchor):
@@ -79,8 +78,8 @@ def update_share(body, sid):
 
 
 def accept_share(_, sid):
-    if not q("UPDATE shares SET user_id=%s WHERE id=%s AND user_id IS NULL AND group_id IS NULL AND email=%s RETURNING id",
-             (uid(), int(sid), current_user()["email"]), one=True):
+    if not q("UPDATE shares SET user_id=%s WHERE id=%s AND user_id IS NULL AND email = ANY(%s) RETURNING id",
+             (uid(), int(sid), _my_logins()), one=True):
         raise ApiError(404, "Freigabe nicht gefunden")
     return {"ok": True}
 
@@ -88,7 +87,7 @@ def accept_share(_, sid):
 def delete_share(_, sid):
     """Zurückziehen (wer teilt) oder ablehnen/beenden (wer sie erhalten hat)."""
     if not q("DELETE FROM shares WHERE id=%s AND (player_id IN (SELECT my_players(%s)) OR user_id=%s "
-             "OR (user_id IS NULL AND email=%s)) RETURNING id", (int(sid), uid(), uid(), current_user()["email"]), one=True):
+             "OR (user_id IS NULL AND email = ANY(%s))) RETURNING id", (int(sid), uid(), uid(), _my_logins()), one=True):
         raise ApiError(404, "Freigabe nicht gefunden")
     return {"ok": True}
 
@@ -138,13 +137,13 @@ def renew_code(_, gid):
 
 
 def invite_to_group(body, gid):
-    g, email = _member(gid), valid_email(body.get("email"))
+    g, email = _member(gid), login_fields({"email": body.get("email")})[0]
     limit(("share", uid()), 20, 3600)
     who = current_user()["display_name"]
     mail.link("join", "")
     _invite(email, f"{who} lädt dich in die Gruppe {g['name']} ein",
             [f"{who} lädt dich ein, der Minigolf-Gruppe {g['name']} beizutreten.",
-             "In einer Gruppe siehst du die Ergebnisse der anderen. Deine eigenen sehen sie nur, wenn du sie freigibst."],
+             "In einer Gruppe sehen alle Mitglieder die Ergebnisse der anderen und dürfen füreinander Runden eintragen."],
             ("Gruppe beitreten", mail.link("join", g["invite_code"])))
     return {"ok": True, "email": email}
 
@@ -168,12 +167,10 @@ def join_group(body):
 
 
 def remove_member(_, gid, member):
-    """Austreten oder (Gruppenleitung) ein Mitglied entfernen; dessen Freigaben an die Gruppe enden damit."""
+    """Austreten oder (Gruppenleitung) ein Mitglied entfernen; damit endet auch der gegenseitige Einblick."""
     gid, member = int(gid), int(member)
     g = _member(gid) if member == uid() else _owner(gid)
     if member == g["owner_id"]:
         raise ApiError(409, "Wer die Gruppe leitet, kann sie nur löschen")
-    with db() as conn:
-        conn.execute("DELETE FROM shares WHERE group_id=%s AND (created_by=%s OR player_id IN (SELECT my_players(%s)))", (gid, member, member))
-        conn.execute("DELETE FROM group_members WHERE group_id=%s AND user_id=%s", (gid, member))
+    q("DELETE FROM group_members WHERE group_id=%s AND user_id=%s", (gid, member))
     return {"ok": True}

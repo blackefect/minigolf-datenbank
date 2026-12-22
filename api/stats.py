@@ -81,7 +81,7 @@ def stats(params):
         ORDER BY rounds DESC, course""", args)
 
     out["players"] = q(f"""
-        SELECT player, count(*) AS rounds, sum(holes) AS holes,
+        SELECT player_id, player, count(*) AS rounds, sum(holes) AS holes, max(played_on) AS last,
                round(sum(total)::numeric / sum(holes), 2) AS avg_hole,
                sum(aces) AS aces,
                round(100.0 * sum(aces) / sum(holes), 1) AS ace_rate,

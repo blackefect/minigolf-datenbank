@@ -99,7 +99,7 @@ ALTER TABLE tournament_players ADD COLUMN IF NOT EXISTS round_count smallint CHE
 -- ---------------------------------------------------------------------------
 -- Konten: Anmeldung per E-Mail, Registrierung, Besitz von Daten
 -- ---------------------------------------------------------------------------
-ALTER TABLE users ALTER COLUMN username DROP NOT NULL;      -- nur noch für Konten von vor der E-Mail-Umstellung
+ALTER TABLE users ALTER COLUMN username DROP NOT NULL;      -- Anmeldename für Konten ohne E-Mail-Adresse
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email        text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS active       boolean NOT NULL DEFAULT true;
@@ -116,8 +116,9 @@ DO $$ BEGIN
     END IF;
 END $$;
 
--- Besitz: players.owner_id = Konto, das den Spieler verwaltet; created_by = Konto, das den Eintrag angelegt hat.
--- Beim ersten Lauf gehört der gesamte Altbestand dem ersten Admin.
+-- created_by = Konto, das den Eintrag angelegt hat; beim ersten Lauf gehört der gesamte Altbestand dem ersten Admin.
+-- Zu jedem Konto gehört höchstens ein Spieler (users.player_id). Spieler ohne Konto stammen aus der Zeit davor oder aus
+-- gelöschten Konten; ein Admin kann sie einem Konto übergeben. players.owner_id wird nicht mehr ausgewertet.
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'players' AND column_name = 'owner_id') THEN
         ALTER TABLE players     ADD COLUMN owner_id   int REFERENCES users(id) ON DELETE SET NULL;
@@ -131,13 +132,13 @@ DO $$ BEGIN
         UPDATE courses     SET created_by = (SELECT min(id) FROM users WHERE role = 'admin');
     END IF;
 END $$;
-ALTER TABLE players DROP CONSTRAINT IF EXISTS players_name_key;     -- Namen sind nur noch je Konto eindeutig
-CREATE UNIQUE INDEX IF NOT EXISTS players_owner_name_uniq ON players (owner_id, name);
+ALTER TABLE players DROP CONSTRAINT IF EXISTS players_name_key;     -- Namen dürfen mehrfach vorkommen
+DROP INDEX IF EXISTS players_owner_name_uniq;
 CREATE INDEX IF NOT EXISTS rounds_created_by_idx ON rounds (created_by);
 CREATE INDEX IF NOT EXISTS rounds_tournament_idx ON rounds (tournament_id) WHERE tournament_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS tournament_players_player_idx ON tournament_players (player_id);
 
--- Offene Registrierungen: das Konto entsteht erst nach Bestätigung der E-Mail-Adresse
+-- Offene Registrierungen: das Konto entsteht erst, wenn die E-Mail-Adresse bestätigt ist oder (ohne Adresse) ein Admin zustimmt
 CREATE TABLE IF NOT EXISTS registrations (
     id         serial PRIMARY KEY,
     email      text NOT NULL,
@@ -147,6 +148,9 @@ CREATE TABLE IF NOT EXISTS registrations (
     created    timestamptz NOT NULL DEFAULT now(),
     expires    timestamptz NOT NULL
 );
+ALTER TABLE registrations ALTER COLUMN email DROP NOT NULL;
+ALTER TABLE registrations ADD COLUMN IF NOT EXISTS username text;
+CREATE UNIQUE INDEX IF NOT EXISTS registrations_username_uniq ON registrations (username);
 
 -- Einmal-Links: Passwort setzen ('password'), neue E-Mail-Adresse bestätigen ('email')
 CREATE TABLE IF NOT EXISTS user_tokens (
@@ -174,35 +178,38 @@ CREATE TABLE IF NOT EXISTS group_members (
     PRIMARY KEY (group_id, user_id)
 );
 
--- Eine Freigabe zeigt die Ergebnisse eines Spielers einer Person (nach Annahme) oder einer Gruppe.
+-- Eine Freigabe zeigt die eigenen Ergebnisse einer einzelnen Person, sobald sie annimmt.
 CREATE TABLE IF NOT EXISTS shares (
     id         serial PRIMARY KEY,
     player_id  int  NOT NULL REFERENCES players(id) ON DELETE CASCADE,
     created_by int  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    group_id   int  REFERENCES groups(id) ON DELETE CASCADE,
-    email      text,                                               -- Einladung an eine Person
+    email      text,                                               -- E-Mail-Adresse oder Benutzername der eingeladenen Person
     user_id    int  REFERENCES users(id) ON DELETE CASCADE,        -- gesetzt, sobald angenommen
     can_enter  boolean NOT NULL DEFAULT false,                     -- darf Runden für den Spieler erfassen
-    created    timestamptz NOT NULL DEFAULT now(),
-    CHECK ((group_id IS NULL) <> (email IS NULL))
+    created    timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS shares_group_uniq ON shares (player_id, group_id) WHERE group_id IS NOT NULL;
+-- Freigaben an Gruppen gibt es nicht mehr: Wer Mitglied ist, teilt seine Ergebnisse mit der Gruppe.
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'shares' AND column_name = 'group_id') THEN
+        DELETE FROM shares WHERE group_id IS NOT NULL;
+        ALTER TABLE shares DROP COLUMN group_id;
+    END IF;
+END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS shares_email_uniq ON shares (player_id, email) WHERE email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS shares_user_idx ON shares (user_id);
+CREATE INDEX IF NOT EXISTS group_members_user_idx ON group_members (user_id);
 
 -- Zentrale Rechteregeln; alle Abfragen der API gehen hierüber.
--- Eigener Spieler und selbst verwaltete Spieler ohne fremdes Konto
 CREATE OR REPLACE FUNCTION my_players(uid int) RETURNS SETOF int LANGUAGE sql STABLE AS $$
     SELECT player_id FROM users WHERE id = uid AND player_id IS NOT NULL
-    UNION
-    SELECT p.id FROM players p WHERE p.owner_id = uid
-       AND NOT EXISTS (SELECT 1 FROM users u WHERE u.player_id = p.id AND u.id <> uid)
 $$;
--- Für mich freigegebene Spieler (direkt oder über eine Gruppe)
+-- Mitglieder meiner Gruppen (sehen einander und erfassen füreinander) und direkt für mich freigegebene Spieler
 CREATE OR REPLACE FUNCTION shared_players(uid int, need_enter boolean) RETURNS SETOF int LANGUAGE sql STABLE AS $$
-    SELECT s.player_id FROM shares s
-     WHERE (s.user_id = uid OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = s.group_id AND m.user_id = uid))
-       AND (s.can_enter OR NOT need_enter)
+    SELECT u.player_id FROM group_members me JOIN group_members m ON m.group_id = me.group_id JOIN users u ON u.id = m.user_id
+     WHERE me.user_id = uid AND u.player_id IS NOT NULL
+    UNION
+    SELECT s.player_id FROM shares s JOIN users u ON u.player_id = s.player_id
+     WHERE s.user_id = uid AND (s.can_enter OR NOT need_enter)
 $$;
 CREATE OR REPLACE FUNCTION visible_players(uid int) RETURNS SETOF int LANGUAGE sql STABLE AS $$
     SELECT my_players(uid) UNION SELECT shared_players(uid, false)
@@ -210,6 +217,25 @@ $$;
 CREATE OR REPLACE FUNCTION enterable_players(uid int) RETURNS SETOF int LANGUAGE sql STABLE AS $$
     SELECT my_players(uid) UNION SELECT shared_players(uid, true)
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Minigolf-Atlas des Deutschen Minigolfsport Verbandes (api/atlas.py lädt ihn regelmäßig neu)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS atlas (
+    key      text PRIMARY KEY,                                     -- PLZ, Ort, Straße und System
+    zip      text NOT NULL,
+    town     text NOT NULL,
+    street   text NOT NULL,
+    system   text NOT NULL,                                        -- beton, eternit, filz, sonstiges, ka
+    several  boolean NOT NULL,                                     -- mehrere Systeme an dieser Adresse
+    approved boolean NOT NULL,                                     -- abgenommene Turnieranlage
+    club     boolean NOT NULL,
+    search   text NOT NULL,
+    fetched  timestamptz NOT NULL DEFAULT now()
+);
+-- Aus dem Atlas übernommene Anlagen; kein Fremdschlüssel, weil Einträge dort verschwinden können
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS atlas_key text;
+CREATE UNIQUE INDEX IF NOT EXISTS courses_atlas_uniq ON courses (atlas_key);
 
 -- ---------------------------------------------------------------------------
 -- Einstellungen und Protokoll der versendeten E-Mails

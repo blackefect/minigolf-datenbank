@@ -64,21 +64,26 @@ $('tourRound').addEventListener('change', () => {
   selectTourRound(t, +$('tourRound').value); renderEntry();
 });
 
+const entryEmpty = c => !enterable().length ? 'Mit diesem Konto ist kein Spieler verknüpft. Du kannst hier nur Runden für Mitglieder deiner Gruppen erfassen.'
+  : !c ? 'Bitte eine Anlage wählen.' : 'Bitte mindestens einen Spieler auswählen.';
 function renderEntry() {
   renderKind();
   renderTourRow();
   const t = entryTour(), tr = t && entry.tournament.round;
   if (t) entry.players = entry.players.filter(pid => t.enter_ids.includes(pid) && tourNeed(t, pid) >= tr && !tourDone(t, pid, tr));
-  $('pickHint').textContent = t ? `Teilnehmer von „${t.name}“, Runde ${tr}` : 'antippen zum Auswählen';
-  $('playerPick').innerHTML = (t ? enterable().filter(p => t.enter_ids.includes(p.id)) : enterable()).map(p => t && tourNeed(t, p.id) < tr
+  const own = enterable();
+  if (!t && own.length === 1) entry.players = [own[0].id];              // nur ich selbst: nichts auszuwählen
+  $('pickBox').classList.toggle('hidden', t ? t.enter_ids.length < 2 : own.length < 2);
+  $('courseMore').classList.toggle('hidden', !!t);
+  $('pickHint').textContent = t ? `Teilnehmer von „${t.name}“, Runde ${tr}` : 'antippen';
+  $('playerPick').innerHTML = (t ? own.filter(p => t.enter_ids.includes(p.id)) : own).map(p => t && tourNeed(t, p.id) < tr
       ? `<button type="button" class="done" disabled>${esc(p.name)} · spielt nur ${tourNeed(t, p.id)}</button>`
       : t && tourDone(t, p.id, tr)
       ? `<button type="button" class="done" disabled>${esc(p.name)} · erfasst</button>`
-      : `<button type="button" data-pid="${p.id}" class="${entry.players.includes(p.id) ? 'on' : ''}" aria-pressed="${entry.players.includes(p.id)}">${esc(p.name)}</button>`).join('')
-    + (t ? '' : '<button type="button" class="add" id="addPlayer">Neuer Spieler</button>');
+      : `<button type="button" data-pid="${p.id}" class="${entry.players.includes(p.id) ? 'on' : ''}" aria-pressed="${entry.players.includes(p.id)}">${esc(p.name)}</button>`).join('');
   const c = entryCourse(), ps = enterable().filter(p => entry.players.includes(p.id));   // feste Reihenfolge der Spielerliste
   if (!c || !ps.length) {
-    $('scoreT').innerHTML = `<tr><td class="empty" style="position:static">${!c ? 'Bitte eine Anlage wählen.' : 'Bitte mindestens einen Spieler auswählen.'}</td></tr>`;
+    $('scoreT').innerHTML = `<tr><td class="empty" style="position:static;white-space:normal;max-width:none">${entryEmpty(c)}</td></tr>`;
     renderPad(); saveEntry(); return;
   }
   const rows = Array.from({ length: c.holes }, (_, h) =>
@@ -147,7 +152,7 @@ const holeFull = (h, ps) => ps.every(p => scoreOf(p.id)[h]);
 function renderPad() {
   const box = $('padBox'); if (!mobileMode) { box.innerHTML = ''; return; }
   const c = entryCourse(), ps = entryPlayers();
-  if (!c || !ps.length) { box.innerHTML = `<div class="empty padempty">${!c ? 'Bitte eine Anlage wählen.' : 'Bitte mindestens einen Spieler auswählen.'}</div>`; return; }
+  if (!c || !ps.length) { box.innerHTML = `<div class="empty padempty">${entryEmpty(c)}</div>`; return; }
   const all = Array.from({ length: c.holes }, (_, i) => i);
   if (!(entry.hole >= 0 && entry.hole < c.holes)) entry.hole = all.find(i => !holeFull(i, ps)) ?? 0;
   const h = entry.hole, next = ps.find(p => !scoreOf(p.id)[h])?.id;
@@ -203,7 +208,6 @@ $('padBox').addEventListener('touchend', e => {
 
 $('course').addEventListener('change', buildHoles);
 $('playerPick').addEventListener('click', e => {
-  if (e.target.closest('#addPlayer')) { $('playerDlg').dataset.from = 'entry'; return openDlg('playerDlg', 'newPlayer'); }
   const b = e.target.closest('[data-pid]'); if (!b) return;
   const id = +b.dataset.pid, i = entry.players.indexOf(id);
   if (i >= 0) {

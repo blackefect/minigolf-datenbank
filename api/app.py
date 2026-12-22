@@ -14,6 +14,7 @@ from urllib.parse import parse_qs
 import psycopg
 
 import accounts
+import atlas
 import courses
 import imports
 import mail
@@ -64,9 +65,11 @@ ROUTES = [(m, re.compile("/api/" + p), fn, role) for m, p, fn, role in [
     ("DELETE", r"groups/(\d+)/members/(\d+)", sharing.remove_member, "guest"),
 
     ("GET", r"players", players.list_players, "guest"),
-    ("POST", r"players", players.add_player, "member"),
-    ("PUT", r"players/(\d+)", players.update_player, "member"),
-    ("DELETE", r"players/(\d+)", players.delete_player, "member"),
+    ("GET", r"players/unlinked", players.list_unlinked, "admin"),
+    ("DELETE", r"players/unlinked/(\d+)", players.delete_unlinked, "admin"),
+
+    ("GET", r"atlas", atlas.search, "member"),
+    ("POST", r"atlas", atlas.add, "member"),
 
     ("GET", r"courses", courses.list_courses, "guest"),
     ("POST", r"courses", courses.add_course, "member"),
@@ -230,6 +233,7 @@ def main():
             print(f"Erstes Admin-Konto {login} angelegt.", flush=True)
     except ApiError as e:
         print(f"Erstes Admin-Konto nicht angelegt, INITIAL_ADMIN_… in .env prüfen: {e}", flush=True)
+    atlas.start()
     print(f"Minigolf-API auf http://{HOST}:{PORT}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 

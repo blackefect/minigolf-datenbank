@@ -34,7 +34,8 @@ const kindCell = (v, n, cls = '', d = 2) => `<td class="num ${cls}">${n ? `<b>${
 
 // Übersicht: die jüngste Runde als Bahnenband, jede Säule eine Bahn, Asse in Gold
 function renderLastRound() {
-  const r = rounds.find(x => x.player_id === me.player_id) || rounds[0], el = $('lastRound');
+  const r = rounds[0], el = $('lastRound');
+  if (!me.player_id) return void (el.innerHTML = `<div class="lr-empty"><h2>Konto ohne eigene Ergebnisse</h2><p>Mit diesem Konto ist kein Spieler verknüpft.${isAdmin() ? ' Es dient der Verwaltung; unter „Benutzer“ kannst du ihm einen Spieler geben.' : ' Freigegebene Ergebnisse findest du unter „Gruppen“ und „Spieler“.'}</p></div>`);
   if (!r) {
     el.innerHTML = `<div class="lr-empty"><h2>Noch keine Runde${filterActive() ? ' in dieser Auswahl' : ''}</h2><p>${filterActive() ? 'Mit den aktuellen Filtern gibt es keine Ergebnisse.' : 'Erfasse deine erste Runde, dann erscheint sie hier Bahn für Bahn.'}</p>
       ${filterActive() ? '' : '<button type="button" class="accent need-member" data-nav="entry">Runde erfassen</button>'}</div>`;
@@ -42,7 +43,7 @@ function renderLastRound() {
   }
   const max = Math.max(4, ...r.strokes);
   el.innerHTML = `<button type="button" class="lr" data-rid="${r.id}">
-    <span class="lr-info"><span class="lr-total">${r.total}</span><span class="lr-text"><b>${esc(r.player)}</b><span>${esc(r.course)}</span><span>${fmtDate(r.played_on)}, ${KIND_LABEL[r.kind]}</span></span></span>
+    <span class="lr-info"><span class="lr-total">${r.total}</span><span class="lr-text"><b>${esc(r.course)}</b><span>${fmtDate(r.played_on)}, ${KIND_LABEL[r.kind]}</span></span></span>
     <span class="lanes" role="img" aria-label="Schläge je Bahn: ${r.strokes.join(', ')}">${r.strokes.map((s, i) =>
       `<span class="lane${s === 1 ? ' ace' : ''}"><i style="height:${Math.round(100 * s / max)}%"><b>${s}</b></i><em>${i + 1}</em></span>`).join('')}</span></button>`;
 }
@@ -61,9 +62,8 @@ function renderStats(st) {
 
   courseStats = st.courses; renderCourseTable(); renderPlayerTable();
   if (courseSel) showCourse(courseSel, true);
-  const fp = +$('fPlayer').value;
-  if (fp && playerSel !== fp && allPlayers.some(p => p.id === fp)) showPlayer(fp, true);   // Filter-Spieler direkt zeigen
-  else if (playerSel) showPlayer(playerSel, true);
+  if (playerSel) showPlayer(playerSel, true);
+  if (groupSel) showGroup(groupSel, true);
 
   $('groupLabel').textContent = GROUP_LABEL[st.group];
   const tl = st.timeline.slice().reverse(), tn = tl.length, pl = i => periodLabel(tl[i].period, st.group);
@@ -75,7 +75,7 @@ function renderStats(st) {
     tip: i => { const t = tl[i]; return { head: pl(i), rows: [
       ...(t.rounds_tr ? [{ name: 'Training · ' + nR(t.rounds_tr), cls: '--c-tr', value: num(t.avg_hole_tr, 2) }] : []),
       ...(t.rounds_tu ? [{ name: 'Turnier · ' + nR(t.rounds_tu), cls: '--c-tu', value: num(t.avg_hole_tu, 2) }] : [])],
-      foot: `Beste Runde: ${t.best_total} (${t.best_player}) – klicken zeigt sie` }; },
+      foot: `Beste Runde: ${t.best_total} – klicken zeigt sie` }; },
     onClick: i => tl[i].best_rounds?.[0] && openRound(tl[i].best_rounds[0].id) };
   mountChart($('tlAvg'), avgSpec);
   mountChart($('ovAvg'), avgSpec);
@@ -85,11 +85,10 @@ function renderStats(st) {
   mountChart($('tlAces'), { title: 'Ass-Quote', sub: 'Anteil der Bahnen mit einem Schlag', n: tn, xLabel: pl, type: 'line', zero: true, yFmt: v => num(v, 0) + ' %',
     series: [{ name: 'Ass-Quote', cls: '--c-tr', mark: 'both', values: tl.map(t => +t.ace_rate) }],
     tip: i => ({ head: pl(i), rows: [{ name: `${tl[i].aces} Asse`, cls: '--c-tr', value: pct(tl[i].ace_rate) }] }) });
-  $('timelineT').innerHTML = table([GROUP_LABEL[st.group], '#Runden', '#Spieler', '#Schnitt/Bahn', '#Training Ø/Bahn', '#Turnier Ø/Bahn', '#Asse', '#Ass-Quote', 'Beste Runde', 'Spieler', 'Anlage'], st.timeline.map(t =>
-    `<tr><td>${periodLabel(t.period, st.group)}</td><td class="num">${t.rounds}</td><td class="num">${t.players}</td><td class="num">${num(t.avg_hole, 2)}</td>
+  $('timelineT').innerHTML = table([GROUP_LABEL[st.group], '#Runden', '#Schnitt/Bahn', '#Training Ø/Bahn', '#Turnier Ø/Bahn', '#Asse', '#Ass-Quote', '#Beste Runde', 'Anlage'], st.timeline.map(t =>
+    `<tr><td>${periodLabel(t.period, st.group)}</td><td class="num">${t.rounds}</td><td class="num">${num(t.avg_hole, 2)}</td>
      ${kindCell(t.avg_hole_tr, t.rounds_tr)}${kindCell(t.avg_hole_tu, t.rounds_tu, 'tu')}
-     <td class="num">${t.aces}</td><td class="num">${pct(t.ace_rate)}</td><td class="num"><b>${rl(t.best_rounds?.[0]?.id, t.best_total)}</b></td>
-     <td>${(t.best_rounds || []).filter((x, i, a) => a.findIndex(y => y.player === x.player) === i).map(x => rl(x.id, esc(x.player))).join(', ') || esc(t.best_player)}</td><td>${esc(t.best_course)}</td></tr>`));
+     <td class="num">${t.aces}</td><td class="num">${pct(t.ace_rate)}</td><td class="num"><b>${rl(t.best_rounds?.[0]?.id, t.best_total)}</b></td><td>${esc(t.best_course)}</td></tr>`));
 }
 
 let loadSeq = 0;

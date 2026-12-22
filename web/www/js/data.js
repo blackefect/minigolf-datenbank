@@ -3,38 +3,26 @@ async function loadPlayers() {
   allPlayers = await api('players');
   entry.players = entry.players.filter(id => allPlayers.some(p => p.id === id));
   renderEntry();
-  fillPlayerFilter();
   renderPlayerTable();
 }
 const enterable = () => allPlayers.filter(p => p.can_enter);          // für diese Spieler darf ich Runden erfassen
-const isMine = p => p.access === 'own' || p.access === 'managed';
 function playerTag(p) {
   if (p.access === 'own') return '<span class="tag gold">Du</span>';
-  if (p.access === 'shared') return `<span class="tag">geteilt${p.owner && p.owner !== p.name ? ' von ' + esc(p.owner) : ''}</span>`;
-  return p.access === 'recorded' ? '<span class="tag">von dir erfasst</span>' : '';
+  return p.groups ? p.groups.map(g => `<span class="tag">${esc(g)}</span>`).join('') : '<span class="tag">mit dir geteilt</span>';
 }
 function renderPlayerTable() {
-  const n = v => v || '–', fp = +$('fPlayer').value, list = fp ? allPlayers.filter(p => p.id === fp) : allPlayers;
-  $('playerCount').textContent = fp ? `1 von ${allPlayers.length} (Filter)` : allPlayers.length ? allPlayers.length + ' Spieler' : '';
-  $('playerTable').innerHTML = table(['Spieler', '#Runden', '#Turniere', ''], list.map(p =>
-    `<tr data-pid="${p.id}" class="${p.id === playerSel ? 'sel' : ''}"><td>${esc(p.name)}${playerTag(p)}</td><td class="num">${n(p.rounds)}</td><td class="num">${n(p.tournaments)}</td>
-     <td class="act">${p.can_edit ? `<button type="button" data-pedit="${p.id}">Bearbeiten</button>${p.access === 'own' ? '' : `<button type="button" class="danger" data-pdel="${p.id}">Löschen</button>`}` : ''}</td></tr>`),
-    'Noch keine Spieler angelegt.');
-}
-function fillPlayerFilter() {
-  const sel = $('fPlayer'), cur = sel.value || JSON.parse(localStorage.getItem('minigolfFilter') || '{}').fPlayer || '';
-  const opt = p => `<option value="${p.id}">${esc(p.name)}</option>`, mine = allPlayers.filter(isMine), others = allPlayers.filter(p => !isMine(p));
-  sel.innerHTML = '<option value="">Alle Spieler</option>' + (others.length
-    ? `<option value="mine">Nur meine Spieler</option><optgroup label="Meine Spieler">${mine.map(opt).join('')}</optgroup><optgroup label="Mit mir geteilt">${others.map(opt).join('')}</optgroup>`
-    : mine.map(opt).join(''));
-  sel.value = [...sel.options].some(o => o.value === String(cur)) ? cur : '';
+  const n = v => v || '–';
+  $('playerCount').textContent = allPlayers.length > 1 ? allPlayers.length : '';
+  $('playerTable').innerHTML = table(['Spieler', '#Runden', '#Turniere'], allPlayers.map(p =>
+    `<tr data-pid="${p.id}" class="${p.id === playerSel ? 'sel' : ''}"><td>${esc(p.name)}${playerTag(p)}</td><td class="num">${n(p.rounds)}</td><td class="num">${n(p.tournaments)}</td></tr>`),
+    'Mit diesem Konto ist kein Spieler verknüpft, und niemand teilt Ergebnisse mit dir.');
 }
 async function loadCourses(selectId) {
   courses = await api('courses');
   const opt = c => `<option value="${c.id}">${esc(c.name)}${c.location ? ' (' + esc(c.location) + ')' : ''} · ${c.holes} Bahnen</option>`;
   $('course').innerHTML = courses.length
     ? folderGroups().map(([f, cs]) => f ? `<optgroup label="${esc(f.name)}">${cs.map(opt).join('')}</optgroup>` : cs.map(opt).join('')).join('')
-    : '<option value="">Noch keine Anlage vorhanden</option>';
+    : '<option value="">Bitte eine Anlage suchen</option>';
   if (selectId) $('course').value = selectId;
   else if (courses.some(c => c.id == entry.course)) $('course').value = entry.course;
   setCourseSel(selCourses());   // nicht mehr vorhandene Anlagen aus der Auswahl entfernen

@@ -1,8 +1,8 @@
 // Mein Konto
 function renderAccount() {
   $('acName').value = me.name; $('pwUser').value = me.email || me.username || '';
-  $('acEmail').textContent = me.email ? `Du meldest dich mit ${me.email} an.` : `Du meldest dich mit dem Benutzernamen „${me.username}“ an. Ohne E-Mail-Adresse gibt es keinen Link bei vergessenem Passwort. Hinterlegst du eine, gilt nur noch die Adresse.`;
-  $('acPlayer').textContent = me.player ? `In Ergebnissen erscheinst du als „${me.player}“. Den Spielernamen änderst du unter Spieler.` : 'Mit deinem Konto ist kein Spieler verknüpft.';
+  $('acEmail').textContent = me.email ? `Du meldest dich mit ${me.email} an.` : `Du meldest dich mit dem Benutzernamen „${me.username}“ an. Ein vergessenes Passwort kann ohne E-Mail-Adresse nur ein Admin zurücksetzen. Hinterlegst du eine, meldest du dich künftig damit an.`;
+  $('acPlayer').textContent = me.player ? 'So erscheinst du in Ergebnissen, Turnieren und Gruppen.' : 'Mit diesem Konto ist kein Spieler verknüpft.';
   ['profileMsg', 'emailMsg', 'pwMsg', 'delMeMsg'].forEach(id => { $(id).textContent = ''; });
 }
 function accountForm(form, out, fn) {
@@ -12,7 +12,7 @@ function accountForm(form, out, fn) {
     catch (err) { msg(err.message, false, out); }
   });
 }
-accountForm('profileForm', 'profileMsg', async () => { me = await put('me', { name: $('acName').value }); applyUser(); return 'Name gespeichert.'; });
+accountForm('profileForm', 'profileMsg', async () => { me = await put('me', { name: $('acName').value }); applyUser(); await loadPlayers(); reload(); return 'Name gespeichert.'; });
 accountForm('emailForm', 'emailMsg', async () => {
   const r = await put('me/email', { email: $('acNewEmail').value, password: $('acEmailPw').value });
   $('acNewEmail').value = '';

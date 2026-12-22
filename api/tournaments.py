@@ -4,7 +4,7 @@ from datetime import date
 import psycopg
 
 from core import ApiError, db, q, text, uid
-from rounds import TOUR_VISIBLE, check_enterable, me2
+from rounds import TOUR_VISIBLE, check_enterable, me
 
 TOURNAMENT_SQL = """
     SELECT t.id, t.name, t.played_on, t.end_on, t.course_id, c.name AS course, c.location, c.holes, t.round_count, t.note,
@@ -29,7 +29,7 @@ TOURNAMENT_SQL = """
 
 def _tournaments(cond="", args=()):
     """Sichtbare Turniere samt Rangliste (zwei Abfragen, unabhängig von der Anzahl)."""
-    ts = q(f"{TOURNAMENT_SQL} WHERE {TOUR_VISIBLE}{cond} ORDER BY t.played_on DESC, t.id DESC", (*me2(), *me2(), *args))
+    ts = q(f"{TOURNAMENT_SQL} WHERE {TOUR_VISIBLE}{cond} ORDER BY t.played_on DESC, t.id DESC", (*me(4), *args))
     rows = q("""SELECT id, tournament_id, player_id, tournament_round AS round, total, aces, strokes, played_on, holes
                 FROM round_totals WHERE tournament_id = ANY(%s) ORDER BY tournament_round""", ([t["id"] for t in ts],))
     for t in ts:

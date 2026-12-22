@@ -2,7 +2,10 @@
 
 Web-App zum Erfassen und Auswerten von Minigolf-Ergebnissen: Runden Bahn für Bahn, Turniere, Statistik und Diagramme.
 
-- Anmeldung mit E-Mail und Passwort; jeder sieht nur eigene Ergebnisse und was mit ihm geteilt wurde (Personen, Gruppen)
+- Anmeldung mit E-Mail-Adresse oder, ohne E-Mail, mit Benutzername; ein Konto ist ein Spieler, und jeder sieht zunächst nur die eigenen Ergebnisse
+- Gruppen: Die Ergebnisse der Mitglieder werden gebündelt, und alle dürfen füreinander Runden eintragen; dazu Freigaben an einzelne Personen
+- Turniere legt jeder für sich selbst oder mit Gruppenmitgliedern an
+- Anlagen aus dem [Minigolf-Atlas](https://www.minigolfsport.de/anlagenfinder.php) des Deutschen Minigolfsport Verbandes suchen und übernehmen
 - Spielzettel fotografieren: Handschrifterkennung läuft lokal auf dem Server
 - Import von Ergebnisseiten des Verbands (Link) und von Screenshots
 - Einstellungen in der App: Titel, Farben, Registrierung, SMTP
@@ -23,11 +26,23 @@ Weitere Konten anlegen oder ein Passwort zurücksetzen (fragt nach dem Passwort)
 docker compose exec api python app.py set-user name@example.org admin
 ```
 
-Genau ein Admin-Konto kommt ohne E-Mail-Adresse aus: Gib statt der Adresse einen Benutzernamen an, zum Beispiel `admin`.
-Es hat keinen eigenen Spieler, und sein Passwort lässt sich nur mit diesem Befehl zurücksetzen, nicht per E-Mail.
+Statt der Adresse geht auch ein Benutzername, zum Beispiel `admin`; dann hat das Konto keine E-Mail-Adresse. Bei Admins ist das
+genau einmal erlaubt. Dieses Admin-Konto hat keinen eigenen Spieler.
 
 Danach `http://localhost:8080` öffnen und unter „Einstellungen“ die Adresse der App und den SMTP-Server eintragen.
 Voreingestellt ist ein Testserver (Mailpit): Er nimmt E-Mails an, stellt sie aber **nicht** zu.
+
+## Konten ohne E-Mail-Adresse
+
+Ein Admin legt sie unter „Benutzer“ mit Benutzername und Startpasswort an. Wer sich ohne E-Mail selbst registriert, wartet auf die
+Freischaltung durch einen Admin. Ein vergessenes Passwort setzt ein Admin dort neu oder der Befehl `set-user`.
+
+Ergebnisse von Spielern ohne Konto bleiben gespeichert. Unter „Benutzer“ legt ein Admin für sie ein Konto an und übergibt ihm die Runden.
+
+## Minigolf-Atlas
+
+Die API lädt das Verzeichnis beim ersten Start im Hintergrund und danach alle 30 Tage neu; dafür braucht sie Internetzugang.
+Der Atlas nennt keine Bahnzahl, voreingestellt sind 18 Bahnen.
 
 ## Tests
 

@@ -63,7 +63,6 @@ def admin_view(_=None):
     s["smtp_password_set"] = bool(s.pop("smtp_password"))
     s["test_smtp"] = s["smtp_host"] == TEST_SMTP_HOST
     s["defaults"] = {k: DEFAULTS[k] for k in ("color_primary", "color_accent")}
-    s["test_smtp_defaults"] = {k: DEFAULTS[k] for k in ("smtp_host", "smtp_port", "smtp_security", "smtp_user", "mail_from")}
     return s
 
 

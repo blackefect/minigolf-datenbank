@@ -27,6 +27,7 @@
 <script defer src="/js/import.js"></script>
 <script defer src="/js/scan.js"></script>
 <script defer src="/js/folders.js"></script>
+<script defer src="/js/atlas.js"></script>
 <script defer src="/js/auth.js"></script>
 <script defer src="/js/sharing.js"></script>
 <script defer src="/js/account.js"></script>
@@ -65,10 +66,10 @@
     <button type="button" data-nav="timeline"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Verlauf</button>
     <button type="button" data-nav="players"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Spieler</button>
     <button type="button" data-nav="courses"><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Anlagen</button>
-    <button type="button" data-nav="sharing"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg>Teilen</button>
+    <button type="button" data-nav="sharing"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg>Gruppen</button>
   </nav>
   <nav class="need-admin" aria-label="Verwaltung">
-    <button type="button" data-nav="users"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Benutzer</button>
+    <button type="button" data-nav="users"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Benutzer<span class="badge hidden" id="regCount"></span></button>
     <button type="button" data-nav="settings"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Einstellungen</button>
   </nav>
   <div class="railfoot">
@@ -88,11 +89,9 @@
 
 <main>
   <h1 id="pageTitle">Übersicht</h1>
-  <div class="notice hidden" id="mailNotice"><p><b>Bitte hinterlege deine E-Mail-Adresse.</b> Die Anmeldung läuft künftig über E-Mail und Passwort. Bis dahin gilt noch dein Benutzername.</p><button type="button" data-nav="account">Zum Konto</button></div>
   <section class="filters" id="filterBar">
     <button type="button" class="ghost fbtoggle" id="fToggle"><b>Filter</b><span id="fSummary"></span></button>
     <div class="row">
-      <label>Spieler<select id="fPlayer"></select></label>
       <div class="ms" id="fCourseBox">
         <label>Anlagen<button type="button" class="ms-btn" id="fCourseBtn">Alle Anlagen</button></label>
         <input type="hidden" id="fCourse">
@@ -138,16 +137,16 @@
 
   <!-- Spieler -->
   <div class="tab" data-tab="players">
-    <div class="toolbar"><div class="msg" id="playerMsg"></div><button id="openPlayer" class="need-member">Spieler anlegen</button></div>
+    <div class="msg" id="playerMsg"></div>
     <section id="playerView" class="hidden detail"></section>
     <section><h2>Spieler <span class="muted" id="playerCount"></span></h2>
-      <p class="muted" style="margin:-4px 0 10px">Spieler anklicken, um Ergebnisse und Statistik zu sehen.</p>
+      <p class="muted" style="margin:-4px 0 10px">Du, die Mitglieder deiner Gruppen und alle, die ihre Ergebnisse mit dir teilen. Anklicken zeigt die Statistik.</p>
       <div class="scroll"><table id="playerTable" class="pick"></table></div></section>
   </div>
 
   <!-- Anlagen -->
   <div class="tab" data-tab="courses">
-    <div class="toolbar"><div class="msg" id="courseMsg"></div><button class="ghost need-admin" id="openFolders">Ordner verwalten</button><button id="openCourse" class="need-courses">Anlage anlegen</button></div>
+    <div class="toolbar"><div class="msg" id="courseMsg"></div><button class="ghost need-admin" id="openFolders">Ordner verwalten</button><button type="button" class="need-member" data-atlas="">Anlage hinzufügen</button></div>
     <section id="courseView" class="hidden detail"></section>
     <section><h2>Anlagen <span class="muted" id="courseCount"></span></h2>
       <p class="muted" style="margin:-4px 0 10px">Anlage anklicken, um Rekorde, Bahnstatistik und Ergebnisse zu sehen. Ordner lassen sich ein- und ausklappen.</p>
@@ -172,7 +171,7 @@
     <div class="toolbar"><div class="msg" id="tourMsg"></div><button id="openImport" class="ghost need-member">Ergebnis importieren</button><button id="openTour" class="need-member">Turnier anlegen</button></div>
     <section id="tourDetail" class="hidden"></section>
     <section id="tourDev" class="hidden"><h2>Entwicklung in Turnieren
-        <select id="tourDevPlayer" aria-label="Spieler" style="margin-left:auto;font-size:13px;font-weight:400"></select></h2>
+        <select id="tourDevPlayer" aria-label="Spieler" class="hidden" style="margin-left:auto;font-size:13px;font-weight:400"></select></h2>
       <div class="vgrid"><div class="vchart" id="tourDevAvg"></div><div class="vchart" id="tourDevPlace"></div></div></section>
     <section><h2>Turniere <span class="muted" id="tourCount"></span></h2><div class="scroll"><table id="tourTable"></table></div></section>
   </div>
@@ -182,11 +181,11 @@
     <section>
       <div class="entrygrid"><div class="entryside">
       <div class="row">
-        <label>Anlage<select id="course"></select></label>
+        <div class="fld"><label>Anlage<select id="course"></select></label><button type="button" class="linkbtn" id="courseMore" data-atlas="course">Andere Anlage suchen</button></div>
         <div class="fld kindsel">Rundenart<span class="seg" id="kindSel" role="radiogroup" aria-label="Rundenart">
           <button type="button" data-kind="training" role="radio">Training</button><button type="button" data-kind="turnier" role="radio">Turnier</button></span></div>
         <label>Datum<input type="date" id="date"></label>
-        <label style="flex:1;min-width:160px">Notiz<input id="note" placeholder="optional, gilt für alle Spieler"></label>
+        <label style="flex:1;min-width:160px">Notiz<input id="note" placeholder="optional"></label>
       </div>
       <div class="tourbox hidden" id="tourRow">
         <div class="row">
@@ -195,8 +194,8 @@
         </div>
       </div>
       <button type="button" class="ghost scanbtn" id="scanOpen"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span><b>Spielzettel fotografieren</b><small>Handschrift einlesen und prüfen</small></span></button>
-      <h3>Spieler <span class="muted" id="pickHint">antippen zum Auswählen</span></h3>
-      <div class="chips" id="playerPick"></div>
+      <div id="pickBox"><h3>Wer hat gespielt? <span class="muted" id="pickHint"></span></h3>
+      <div class="chips" id="playerPick"></div></div>
       <div class="entrybar">
         <div class="fld">Eingabe auf diesem Gerät<span class="seg" id="inputSel" role="radiogroup" aria-label="Eingabe">
           <button type="button" data-input="pc" role="radio">Tastatur</button><button type="button" data-input="mobile" role="radio">Große Tasten</button></span></div>
@@ -218,34 +217,42 @@
     </section>
   </div>
 
-  <!-- Teilen -->
+  <!-- Gruppen und Freigaben -->
   <div class="tab" data-tab="sharing">
-    <div class="toolbar"><div class="msg" id="shareMsg"></div><button type="button" class="ghost need-member" id="openGroup">Gruppe gründen</button><button type="button" class="need-member" id="openShareBtn">Ergebnisse teilen</button></div>
+    <div class="toolbar"><div class="msg" id="shareMsg"></div><button type="button" class="need-member" id="openGroup">Gruppe gründen</button></div>
+    <section id="groupView" class="hidden detail"></section>
+    <section><h2>Meine Gruppen</h2>
+      <p class="lead">In einer Gruppe sehen alle Mitglieder die Ergebnisse der anderen und dürfen füreinander Runden eintragen.</p>
+      <div id="groupList" class="items"></div></section>
     <section id="shareIn" class="hidden"><h2>Mit mir geteilt</h2><div id="receivedList" class="items"></div></section>
-    <section><h2>Von mir geteilt</h2><p class="lead">Ohne Freigabe sieht niemand deine Ergebnisse. Ausnahme: Wer mit dir an einem Turnier teilnimmt, sieht die Runden dieses Turniers.</p><div id="givenList" class="items"></div></section>
-    <section><h2>Gruppen</h2><div id="groupList"></div></section>
+    <section class="need-member"><h2>Mit einzelnen Personen teilen</h2>
+      <p class="lead">Außerhalb deiner Gruppen sieht niemand deine Ergebnisse, bis du sie hier freigibst. Ausnahme: Wer mit dir an einem Turnier teilnimmt, sieht die Runden dieses Turniers.</p>
+      <div id="givenList" class="items"></div>
+      <form id="shareForm" class="invite"><label>E-Mail-Adresse oder Benutzername<input id="shTo" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><button type="submit" class="ghost">Meine Ergebnisse teilen</button>
+        <label class="check"><input type="checkbox" id="shEnter"><span>Darf auch Runden für mich eintragen</span></label></form></section>
   </div>
 
   <!-- Mein Konto -->
   <div class="tab" data-tab="account">
     <section><h2>Profil</h2>
       <form id="profileForm"><div class="row"><label>Name<input id="acName" required maxlength="60" autocomplete="name"></label><button type="submit" class="ghost">Name speichern</button></div>
-      <p class="lead" id="acPlayer"></p><div class="msg" id="profileMsg"></div></form></section>
+      <p class="hint" id="acPlayer"></p><div class="msg" id="profileMsg"></div></form></section>
     <section><h2>E-Mail-Adresse</h2><p class="lead" id="acEmail"></p>
       <form id="emailForm"><div class="row"><label>Neue E-Mail-Adresse<input id="acNewEmail" type="email" required autocomplete="email"></label><label>Passwort<input id="acEmailPw" type="password" required autocomplete="current-password"></label><button type="submit" class="ghost">Adresse ändern</button></div><div class="msg" id="emailMsg"></div></form></section>
     <section><h2>Passwort</h2>
       <form id="pwForm"><input type="text" id="pwUser" autocomplete="username" class="hidden" readonly><div class="row"><label>Bisheriges Passwort<input id="pwOld" type="password" required autocomplete="current-password"></label><label>Neues Passwort<input id="pwNew" type="password" required minlength="8" autocomplete="new-password"></label><button type="submit" class="ghost">Passwort ändern</button></div>
       <p class="hint">Mindestens 8 Zeichen. Andere Geräte werden dabei abgemeldet.</p><div class="msg" id="pwMsg"></div></form></section>
-    <section><h2>Konto löschen</h2><p class="lead">Löscht dein Konto mit deinen Spielern und allen ihren Runden. Das lässt sich nicht rückgängig machen.</p>
+    <section><h2>Konto löschen</h2><p class="lead">Löscht dein Konto mit allen deinen Runden. Das lässt sich nicht rückgängig machen.</p>
       <form id="delMeForm"><div class="row"><label>Passwort<input id="delMePw" type="password" required autocomplete="current-password"></label><button type="submit" class="danger-solid">Konto endgültig löschen</button></div><div class="msg" id="delMeMsg"></div></form></section>
   </div>
 
   <!-- Benutzer (Admin) -->
   <div class="tab" data-tab="users">
-    <div class="toolbar"><div class="msg" id="userMsg"></div><button type="button" id="openUser">Benutzer einladen</button></div>
-    <section id="regBox" class="hidden"><h2>Offene Registrierungen</h2><p class="lead">Diese Personen haben ihre E-Mail-Adresse noch nicht bestätigt.</p><div class="scroll"><table id="regTable"></table></div></section>
+    <div class="toolbar"><div class="msg" id="userMsg"></div><button type="button" id="openUser">Benutzer anlegen</button></div>
+    <section id="regBox" class="hidden"><h2>Offene Registrierungen</h2><p class="lead">Wer sich ohne E-Mail-Adresse registriert, wartet auf deine Freischaltung. Alle anderen haben ihre Adresse noch nicht bestätigt.</p><div class="scroll"><table id="regTable"></table></div></section>
+    <section id="looseBox" class="hidden"><h2>Spieler ohne Konto</h2><p class="lead">Ihre Ergebnisse sind gespeichert, aber nur noch in gemeinsamen Turnieren zu sehen. Lege ein Konto an, dann gehören sie diesem Konto.</p><div class="scroll"><table id="looseTable"></table></div></section>
     <section><h2>Benutzer <span class="muted" id="userCount"></span></h2><div class="scroll"><table id="userTable"></table></div>
-      <p class="hint">Admins verwalten Benutzer, Anlagen und Einstellungen, sehen aber keine fremden Ergebnisse. Mitglieder erfassen Runden und teilen sie. Gäste sehen nur, was ihnen freigegeben wurde.</p></section>
+      <p class="hint">Admins verwalten Benutzer, Anlagen und Einstellungen, sehen aber keine fremden Ergebnisse. Mitglieder erfassen Runden, legen Turniere an und bilden Gruppen. Gäste sehen nur, was ihnen freigegeben wurde.</p></section>
   </div>
 
   <!-- Einstellungen (Admin) -->
@@ -264,8 +271,8 @@
       <section><h2>Zugang</h2>
         <div class="fields">
           <label class="full">Adresse der App <small>Wird für Links in E-Mails verwendet</small><input data-set="public_url" type="url" placeholder="https://"></label>
-          <label class="check full"><input type="checkbox" data-set="registration_enabled"><span>Registrierung erlauben<small>Jeder kann sich mit einer E-Mail-Adresse ein Konto anlegen und sieht nur eigene und geteilte Ergebnisse.</small></span></label>
-          <label class="check full"><input type="checkbox" data-set="members_add_courses"><span>Mitglieder dürfen Anlagen anlegen<small>Sonst legen nur Admins neue Anlagen an.</small></span></label>
+          <label class="check full"><input type="checkbox" data-set="registration_enabled"><span>Registrierung erlauben<small>Jeder kann sich ein Konto anlegen und sieht nur eigene und geteilte Ergebnisse. Konten ohne E-Mail-Adresse schaltest du unter „Benutzer“ frei.</small></span></label>
+          <label class="check full"><input type="checkbox" data-set="members_add_courses"><span>Mitglieder dürfen Anlagen von Hand anlegen<small>Anlagen aus dem Minigolf-Atlas kann jedes Mitglied hinzufügen.</small></span></label>
           <label>Angemeldet bleiben (Tage)<input data-set="session_days" type="number" min="1" max="365" required></label>
           <label>Link zum Impressum<input data-set="imprint_url" type="url" placeholder="https://"></label>
           <label>Link zur Datenschutzerklärung<input data-set="privacy_url" type="url" placeholder="https://"></label>
@@ -280,7 +287,6 @@
           <label>Passwort <small id="smtpPwHint"></small><input data-set="smtp_password" type="password" autocomplete="new-password"></label>
           <label>Absenderadresse<input data-set="mail_from" required autocomplete="off" spellcheck="false"></label>
           <label>Absendername <small>Leer: Titel der App</small><input data-set="mail_from_name" maxlength="60"></label>
-          <button type="button" class="ghost" id="useTestSmtp">Testserver verwenden</button>
         </div></section>
       <div class="savebar static"><div class="msg" id="setMsg"></div><button type="submit">Einstellungen speichern</button></div>
     </form>
@@ -292,36 +298,6 @@
 </main>
 
 <dialog id="roundDlg" class="wide" aria-label="Runde"><div id="roundBody"></div></dialog>
-
-<dialog id="playerDlg">
-  <form id="playerForm">
-    <h2>Spieler anlegen</h2>
-    <div class="row"><label style="flex:1">Name<input id="newPlayer" required></label></div>
-    <div class="msg" id="playerDlgMsg"></div>
-    <div class="actions"><button type="button" class="ghost" data-close>Abbrechen</button><button type="submit">Speichern</button></div>
-  </form>
-</dialog>
-
-<dialog id="pEditDlg">
-  <form id="pEditForm">
-    <h2>Spieler bearbeiten</h2>
-    <div class="row"><label style="flex:1">Name<input id="pEditName" required maxlength="60"></label></div>
-    <div class="muted" id="pEditHint" style="margin-bottom:12px">Der neue Name gilt für alle gespeicherten Runden und Turniere.</div>
-    <div class="msg" id="pEditDlgMsg"></div>
-    <div class="actions"><button type="button" class="ghost" data-close>Abbrechen</button><button type="submit">Speichern</button></div>
-  </form>
-</dialog>
-
-<dialog id="pDelDlg">
-  <form id="pDelForm">
-    <h2>Spieler löschen</h2>
-    <p id="pDelText" style="margin-top:0"></p>
-    <div class="warn hidden" id="pDelWarn"></div>
-    <label class="check hidden" id="pDelCheckRow"><input type="checkbox" id="pDelCheck">Ja, Spieler und alle zugehörigen Runden endgültig löschen</label>
-    <div class="msg" id="pDelDlgMsg"></div>
-    <div class="actions"><button type="button" class="ghost" data-close>Abbrechen</button><button type="submit" class="danger-solid" id="pDelBtn">Löschen</button></div>
-  </form>
-</dialog>
 
 <dialog id="courseDlg">
   <form id="courseForm">
@@ -372,15 +348,15 @@
     <h2 id="tourDlgTitle">Turnier anlegen</h2>
     <div class="row"><label style="flex:1">Name<input id="tName" required maxlength="80" placeholder="z. B. Vereinsmeisterschaft 2026"></label></div>
     <div class="row">
-      <label style="flex:1">Anlage<select id="tCourse" required></select></label>
+      <div class="fld grow"><label>Anlage<select id="tCourse" required></select></label><button type="button" class="linkbtn" id="tCourseMore" data-atlas="tCourse">Andere Anlage suchen</button></div>
     </div>
     <div class="row">
       <label>Von<input type="date" id="tDate" required></label>
       <label>Bis<input type="date" id="tEnd" title="Nur bei mehrtägigen Turnieren"></label>
       <label>Runden<input type="number" id="tRounds" min="1" max="10" value="2" style="width:70px" required></label>
     </div>
-    <h3>Teilnehmer <span class="muted" id="tCount"></span></h3>
-    <div class="pchips" id="tPlayers"></div>
+    <div id="tPlayersBox"><h3>Teilnehmer <span class="muted" id="tCount"></span></h3>
+    <div class="pchips" id="tPlayers"></div></div>
     <div id="tRoundsByWrap" class="hidden">
       <h3>Runden je Teilnehmer <span class="muted">(nur ändern, wenn jemand weniger Runden spielt)</span></h3>
       <div class="prounds" id="tRoundsBy"></div>
@@ -420,22 +396,21 @@
       <div class="row">
         <label style="flex:1;min-width:220px">Turnier<select id="impTour"></select></label>
         <label style="flex:1;min-width:180px">Spieler<select id="impPlayer"></select></label>
-        <label id="impNewWrap" class="hidden" style="flex:1;min-width:160px">Name des neuen Spielers<input id="impNewName" maxlength="60"></label>
       </div>
       <div class="row hidden" id="impNewTour">
         <label style="flex:2;min-width:200px">Turniername<input id="impTName" maxlength="80"></label>
         <label>Von<input type="date" id="impTDate"></label>
         <label>Bis<input type="date" id="impTEnd" title="Nur bei mehrtägigen Turnieren"></label>
-        <label style="flex:2;min-width:200px">Anlage<select id="impTCourse"></select></label>
+        <div class="fld" style="flex:2;min-width:200px"><label>Anlage<select id="impTCourse"></select></label><button type="button" class="linkbtn" data-atlas="impTCourse">Andere Anlage suchen</button></div>
         <label>Runden<input type="number" id="impTRounds" min="1" max="10" value="1" style="width:70px"></label>
       </div>
     </div>
     <div id="impBulk" class="hidden">
       <h3>Spieler übernehmen <span class="muted" id="impBulkCount"></span></h3>
+      <p class="muted" style="margin:0 0 10px">Übernehmen kannst du deine eigenen Ergebnisse und die deiner Gruppenmitglieder.</p>
       <div class="row" style="align-items:flex-end">
         <label style="flex:1;min-width:180px">Suchen<input type="search" id="impBulkSearch" placeholder="Name oder Verein" autocomplete="off"></label>
         <label>Klasse<select id="impBulkClass"></select></label>
-        <button type="button" class="ghost" id="impBulkAll">Alle angezeigten</button>
         <button type="button" class="ghost" id="impBulkNone">Keine</button>
       </div>
       <div class="imp-bulk"><table id="impBulkTable"></table></div>
@@ -467,6 +442,16 @@
   <div class="actions"><button type="button" class="ghost" data-close>Abbrechen</button><button type="button" id="scanSave" disabled>In die Runde übernehmen</button></div>
 </dialog>
 
+<dialog id="atlasDlg" class="wide" aria-label="Anlage suchen">
+  <h2>Anlage suchen</h2>
+  <div class="row"><label class="grow">Ort, Postleitzahl oder Straße<input type="search" id="atlasQ" autocomplete="off" enterkeyhint="search"></label>
+    <label>Bahnen<input id="atlasHoles" type="number" min="1" max="36" value="18" style="width:80px"></label></div>
+  <div class="msg" id="atlasMsg"></div>
+  <div id="atlasHits" class="items"></div>
+  <p class="hint" id="atlasSource"></p>
+  <div class="actions"><button type="button" class="ghost need-courses" id="openCourse">Von Hand anlegen</button><button type="button" class="ghost" data-close>Schließen</button></div>
+</dialog>
+
 <dialog id="folderDlg">
   <form id="folderForm">
     <h2>Ordner verwalten</h2>
@@ -476,19 +461,6 @@
     <p class="muted" style="margin:0 0 10px">Anlagen ordnest du über „Bearbeiten“ einem Ordner zu. Beim Löschen eines Ordners bleiben seine Anlagen erhalten.</p>
     <div class="msg" id="folderDlgMsg"></div>
     <div class="actions"><button type="button" class="ghost" data-close>Schließen</button></div>
-  </form>
-</dialog>
-
-<dialog id="shareDlg">
-  <form id="shareForm">
-    <h2>Ergebnisse teilen</h2>
-    <div class="row"><label class="grow">Ergebnisse von<select id="shPlayer"></select></label></div>
-    <div class="row"><div class="fld grow">Teilen mit<span class="seg" id="shMode" role="radiogroup" aria-label="Teilen mit"><button type="button" data-mode="person" role="radio">Person</button><button type="button" data-mode="group" role="radio">Gruppe</button></span></div></div>
-    <div class="row" id="shPerson"><label class="grow">E-Mail-Adresse der Person<input id="shEmail" type="email" autocomplete="off"></label></div>
-    <div class="row hidden" id="shGroupRow"><label class="grow">Gruppe<select id="shGroup"></select></label></div>
-    <label class="check"><input type="checkbox" id="shEnter"><span>Darf auch Runden für diesen Spieler erfassen</span></label>
-    <div class="msg" id="shareDlgMsg"></div>
-    <div class="actions"><button type="button" class="ghost" data-close>Abbrechen</button><button type="submit">Teilen</button></div>
   </form>
 </dialog>
 
@@ -504,8 +476,7 @@
 <dialog id="joinDlg">
   <form id="joinForm">
     <h2>Gruppe beitreten</h2>
-    <p>Du wurdest in die Gruppe <b id="joinName"></b> eingeladen. Du siehst dort die Ergebnisse, die andere mit der Gruppe teilen.</p>
-    <label class="check"><input type="checkbox" id="joinShare" checked><span>Meine Ergebnisse mit dieser Gruppe teilen</span></label>
+    <p>Du wurdest in die Gruppe <b id="joinName"></b> eingeladen. Alle Mitglieder sehen dort gegenseitig ihre Ergebnisse, auch deine bisherigen, und dürfen füreinander Runden eintragen. Du kannst jederzeit wieder austreten.</p>
     <div class="msg" id="joinMsg"></div>
     <div class="actions"><button type="button" class="ghost" data-close>Nicht beitreten</button><button type="submit">Beitreten</button></div>
   </form>
@@ -513,10 +484,14 @@
 
 <dialog id="userDlg">
   <form id="userForm" autocomplete="off">
-    <h2 id="userDlgTitle">Benutzer einladen</h2>
+    <h2 id="userDlgTitle">Benutzer anlegen</h2>
+    <div class="row" id="uModeRow"><div class="fld grow">Anmeldung<span class="seg" id="uMode" role="radiogroup" aria-label="Anmeldung"><button type="button" data-mode="mail" role="radio">Mit E-Mail-Adresse</button><button type="button" data-mode="name" role="radio">Ohne E-Mail-Adresse</button></span></div></div>
     <div class="row"><label class="grow">Name<input id="uName" required maxlength="60"></label><label>Rolle<select id="uRole"><option value="member">Mitglied</option><option value="guest">Gast</option><option value="admin">Admin</option></select></label></div>
-    <div class="row"><label class="grow">E-Mail-Adresse<input id="uEmail" type="email" autocomplete="off"></label></div>
-    <div class="row"><label class="grow">Spieler übergeben<select id="uPlayer"></select></label></div>
+    <div class="row" id="uMailRow"><label class="grow"><span>E-Mail-Adresse <small id="uEmailHint"></small></span><input id="uEmail" type="email" autocomplete="off"></label></div>
+    <div class="row" id="uNameRow"><label class="grow">Benutzername<input id="uUsername" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9._\-]{2,32}" title="2 bis 32 Zeichen: Buchstaben a bis z, Ziffern, Punkt, Binde- und Unterstrich"></label>
+      <label class="grow" id="uPwWrap"><span id="uPwLabel"></span><input id="uPw" type="text" minlength="8" autocomplete="off" autocapitalize="none" spellcheck="false"></label></div>
+    <div class="row" id="uPlayerRow"><label class="grow">Vorhandene Ergebnisse übernehmen<select id="uPlayer"></select></label></div>
+    <div class="row" id="uGroupRow"><label class="grow">Gleich in eine Gruppe aufnehmen<select id="uGroup"></select></label></div>
     <p class="hint" id="uHint"></p>
     <label class="check hidden" id="uActiveRow"><input type="checkbox" id="uActive"><span>Konto ist aktiv<small>Gesperrte Konten können sich nicht anmelden, ihre Daten bleiben erhalten.</small></span></label>
     <div class="msg" id="userDlgMsg"></div>
@@ -528,8 +503,8 @@
   <form id="userDelForm">
     <h2>Benutzer löschen</h2>
     <p id="userDelText"></p>
-    <label class="check"><input type="radio" name="udel" value="delete" checked><span>Spieler und Ergebnisse mit löschen</span></label>
-    <label class="check"><input type="radio" name="udel" value="keep"><span>Spieler und Ergebnisse in mein Konto übernehmen</span></label>
+    <label class="check"><input type="radio" name="udel" value="delete" checked><span>Ergebnisse mit löschen</span></label>
+    <label class="check"><input type="radio" name="udel" value="keep"><span>Ergebnisse behalten<small>Sie bleiben in Turnieren sichtbar und lassen sich später einem anderen Konto übergeben.</small></span></label>
     <div class="msg" id="userDelMsg"></div>
     <div class="actions"><button type="button" class="ghost" data-close>Abbrechen</button><button type="submit" class="danger-solid">Benutzer löschen</button></div>
   </form>
@@ -551,15 +526,18 @@
     <form data-auth="register" class="hidden">
       <h2>Konto anlegen</h2>
       <label>Name<input name="name" required maxlength="60" autocomplete="name"></label>
+      <span class="seg" id="regMode" role="radiogroup" aria-label="Anmeldung"><button type="button" data-mode="mail" role="radio">Mit E-Mail</button><button type="button" data-mode="name" role="radio">Ohne E-Mail</button></span>
       <label>E-Mail-Adresse<input name="email" type="email" required autocomplete="email"></label>
+      <label class="hidden">Benutzername<input name="username" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9._\-]{2,32}" title="2 bis 32 Zeichen: Buchstaben a bis z, Ziffern, Punkt, Binde- und Unterstrich"></label>
       <label>Passwort <small>Mindestens 8 Zeichen</small><input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+      <p class="hint hidden" id="regHint">Ein Admin schaltet dein Konto frei. Ein vergessenes Passwort kann nur ein Admin zurücksetzen.</p>
       <div class="msg"></div>
       <button type="submit">Konto anlegen</button>
       <p class="links"><a href="#" data-goto="login">Zur Anmeldung</a></p>
     </form>
     <form data-auth="forgot" class="hidden">
       <h2>Passwort vergessen</h2>
-      <p>Du bekommst einen Link, mit dem du ein neues Passwort setzen kannst.</p>
+      <p>Du bekommst einen Link, mit dem du ein neues Passwort setzen kannst. Hat dein Konto keine E-Mail-Adresse, wende dich an einen Admin.</p>
       <label>E-Mail-Adresse<input name="email" type="email" required autocomplete="email"></label>
       <div class="msg"></div>
       <button type="submit">Link anfordern</button>

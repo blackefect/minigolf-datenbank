@@ -11,6 +11,7 @@ function renderTourDev() {
   $('tourDev').classList.remove('hidden');
   const cur = +sel.value || (counts[me?.player_id] ? me.player_id : ps.slice().sort((a, b) => counts[b.id] - counts[a.id])[0].id);
   sel.innerHTML = ps.map(p => `<option value="${p.id}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)} (${counts[p.id]} ${counts[p.id] === 1 ? 'Turnier' : 'Turniere'})</option>`).join('');
+  sel.classList.toggle('hidden', ps.length < 2);
   const pid = +sel.value;
   const ts = tournaments.filter(t => res[t.id]?.list.some(x => x.pid === pid)).sort((a, b) => a.played_on.localeCompare(b.played_on) || a.id - b.id);
   const mine = ts.map(t => ({ t, x: res[t.id].list.find(x => x.pid === pid), n: res[t.id].n }));
@@ -139,11 +140,12 @@ $('tourDetail').addEventListener('click', async e => {
 let tPick = new Set(), tourChoice = [];
 function renderTourPlayers() {
   const t = tournaments.find(t => t.id == $('tourDlg').dataset.id), inT = t?.player_ids || [];
-  // auswählbar: eigene bzw. freigegebene Spieler und bisherige Teilnehmer
+  // auswählbar: ich selbst, Gruppenmitglieder und bisherige Teilnehmer
   tourChoice = [...enterable(), ...inT.filter(id => !enterable().some(p => p.id === id)).map(id => ({ id, name: t.names[id] }))];
   const used = new Set((t?.done || []).map(d => +d.split(':')[0]));
   $('tPlayers').innerHTML = tourChoice.map(p => `<button type="button" data-pid="${p.id}" class="${tPick.has(p.id) ? 'on' : ''}" ${used.has(p.id) ? 'disabled title="Hat bereits Ergebnisse"' : ''}>${esc(p.name)}</button>`).join('')
-    || '<span class="muted">Noch keine Spieler angelegt.</span>';
+    || '<span class="muted">Mit diesem Konto ist kein Spieler verknüpft. Turniere legt an, wer selbst spielt oder mit anderen in einer Gruppe ist.</span>';
+  $('tPlayersBox').classList.toggle('hidden', tourChoice.length === 1 && tPick.has(tourChoice[0].id));   // nur ich selbst: nichts auszuwählen
   $('tCount').textContent = tPick.size ? `${tPick.size} ausgewählt` : '';
   renderTourRoundsBy();
 }
@@ -163,7 +165,7 @@ function openTour(t) {
   $('tCourse').innerHTML = $('course').innerHTML.replace(/ disabled/g, '');
   $('tName').value = t?.name || ''; $('tDate').value = t?.played_on || iso(new Date()); $('tEnd').value = t?.end_on || '';
   $('tCourse').value = t?.course_id || entry.course || courses[0]?.id || '';
-  $('tCourse').disabled = !!t?.entered;
+  $('tCourse').disabled = !!t?.entered; $('tCourseMore').classList.toggle('hidden', !!t?.entered);
   $('tRounds').value = t?.round_count || 2; $('tNote').value = t?.note || '';
   tPick = new Set(t ? t.player_ids : (me.player_id ? [me.player_id] : []));
   tRoundsBy = { ...(t?.player_rounds || {}) };

@@ -12,8 +12,7 @@ import handwriting
 import linkimport
 import ocr
 from core import ApiError, db, limit, q, text, uid
-from players import find_or_add
-from rounds import TOUR_VISIBLE, check_enterable, check_strokes, insert_round, me2
+from rounds import TOUR_VISIBLE, check_enterable, check_strokes, insert_round, me
 from tournaments import player_round_limit, tournament_fields
 
 MAX_IMAGE = 15 * 1024 * 1024
@@ -90,8 +89,6 @@ def parse_rounds(body):
 
 
 def _import_player(conn, body):
-    if body.get("player_name"):
-        return find_or_add(conn, text(body, "player_name", 60, "Der Spielername"))
     try:
         pid = int(body.get("player_id"))
     except (TypeError, ValueError):
@@ -101,10 +98,9 @@ def _import_player(conn, body):
 
 
 def import_rounds(conn, tid, body, rounds):
-    """Runden eines Spielers in ein Turnier schreiben (innerhalb der Transaktion conn).
-    Spieler werden bei Bedarf angelegt und als Teilnehmer eingetragen."""
+    """Runden eines Spielers in ein Turnier schreiben (innerhalb der Transaktion conn); bei Bedarf wird er Teilnehmer."""
     t = conn.execute(f"SELECT t.*, c.holes FROM tournaments t JOIN courses c ON c.id = t.course_id "
-                     f"WHERE t.id=%s AND {TOUR_VISIBLE} FOR UPDATE OF t", (tid, *me2())).fetchone()
+                     f"WHERE t.id=%s AND {TOUR_VISIBLE} FOR UPDATE OF t", (tid, *me(2))).fetchone()
     if not t:
         raise ApiError(404, "Turnier nicht gefunden")
     p = _import_player(conn, body)
@@ -220,7 +216,7 @@ def match_tournament(res, course_id):
     # Turnier: gleicher Name, sonst gleiche Anlage mit nächstem Datum (höchstens 45 Tage Abstand)
     tournament_id = None
     ts = q("SELECT t.id, t.name, t.played_on, t.course_id, c.holes FROM tournaments t JOIN courses c ON c.id=t.course_id "
-           f"WHERE {TOUR_VISIBLE}", me2())
+           f"WHERE {TOUR_VISIBLE}", me(2))
     exact = [t for t in ts if ocr.norm(t["name"]).split() == ocr.norm(res["tournament"]).split()]
     if exact:
         tournament_id = exact[0]["id"]
@@ -273,18 +269,15 @@ def import_bulk(body):
         if not t:
             raise ApiError(404, "Turnier nicht gefunden")
         for pick, page in zip(picks, pages):
-            who = {"player_id": pick["player_id"]} if pick.get("player_id") else {"player_name": pick.get("player_name") or page["player"]}
-            label = who.get("player_name") or page["player"]
-            done = set()
-            if who.get("player_id"):
-                done = {r["tournament_round"] for r in conn.execute(
-                    "SELECT tournament_round FROM rounds WHERE tournament_id=%s AND player_id=%s", (tid, who["player_id"]))}
+            label, who = page["player"], _import_player(conn, pick)
+            done = {r["tournament_round"] for r in conn.execute(
+                "SELECT tournament_round FROM rounds WHERE tournament_id=%s AND player_id=%s", (tid, who["id"]))}
             rounds = [(r["round"], r["strokes"]) for r in page["rounds"] if r["round"] not in done]
             if not rounds:
                 skipped.append(label)
                 continue
             try:
-                r = import_rounds(conn, tid, who, rounds)
+                r = import_rounds(conn, tid, pick, rounds)
             except ApiError as e:
                 raise ApiError(e.status, f"{label}: {e}")
             # Weniger Runden gespielt (z. B. nach einem Cut): Rundenzahl des Spielers festhalten

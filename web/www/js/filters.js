@@ -11,11 +11,11 @@ function periodRange(p) {
     default: return ['', ''];
   }
 }
-function filterQuery() {
+// who: wessen Ergebnisse, z. B. { player: 5 } oder { team: 2 }; {} = alle, die ich sehen darf
+const MINE = () => ({ player: me.player_id || 0 });
+function filterQuery(who = MINE()) {
   const [from, to] = periodRange($('fPeriod').value);
-  const p = new URLSearchParams();
-  const fp = $('fPlayer').value;
-  if (fp) p.set('player', fp === 'mine' ? allPlayers.filter(isMine).map(x => x.id).join(',') || '0' : fp);
+  const p = new URLSearchParams(who);
   if ($('fCourse').value) p.set('course', $('fCourse').value);
   if (from) p.set('from', from);
   if (to) p.set('to', to);
@@ -23,7 +23,7 @@ function filterQuery() {
   p.set('group', $('fGroup').value);
   return p;
 }
-const FILTER_IDS = ['fPlayer', 'fCourse', 'fKind', 'fPeriod', 'fFrom', 'fTo', 'fGroup'];
+const FILTER_IDS = ['fCourse', 'fKind', 'fPeriod', 'fFrom', 'fTo', 'fGroup'];
 function saveFilters() { localStorage.setItem('minigolfFilter', JSON.stringify(Object.fromEntries(FILTER_IDS.map(id => [id, $(id).value])))); }
 function restoreFilters() {
   try { const f = JSON.parse(localStorage.getItem('minigolfFilter') || '{}');
@@ -34,7 +34,7 @@ function toggleCustom() { document.querySelectorAll('.custom').forEach(el => el.
 
 FILTER_IDS.filter(id => id !== 'fCourse').forEach(id => $(id).addEventListener('change', () => { toggleCustom(); saveFilters(); reload(); }));
 $('fReset').addEventListener('click', () => {
-  $('fPlayer').value = $('fCourse').value = $('fFrom').value = $('fTo').value = '';
+  $('fCourse').value = $('fFrom').value = $('fTo').value = '';
   setCourseSel([]); renderCoursePicker();
   $('fPeriod').value = 'all'; $('fGroup').value = 'month'; $('fKind').value = '';
   toggleCustom(); saveFilters(); reload();
@@ -43,7 +43,7 @@ $('fReset').addEventListener('click', () => {
 $('fToggle').addEventListener('click', () => $('filterBar').classList.toggle('open'));
 function filterSummary() {
   const t = id => $(id).value ? $(id).selectedOptions[0].textContent : '';
-  const parts = [t('fPlayer'), $('fCourse').value ? courseSelLabel() : '', t('fKind'), $('fPeriod').value !== 'all' ? t('fPeriod') : ''].filter(Boolean);
+  const parts = [$('fCourse').value ? courseSelLabel() : '', t('fKind'), $('fPeriod').value !== 'all' ? t('fPeriod') : ''].filter(Boolean);
   $('fSummary').textContent = parts.length ? parts.join(' · ') : 'keine';
 }
-const filterActive = () => ['fPlayer', 'fCourse', 'fKind'].some(id => $(id).value) || $('fPeriod').value !== 'all';
+const filterActive = () => ['fCourse', 'fKind'].some(id => $(id).value) || $('fPeriod').value !== 'all';
