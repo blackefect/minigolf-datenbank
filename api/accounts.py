@@ -415,6 +415,18 @@ def delete_user(params, user_id):
 
 # --- Kommandozeile ------------------------------------------------------------------
 
+def create_initial_admin(email, password, name=""):
+    """Erstes Admin-Konto aus der .env, nur solange es noch gar kein Konto gibt. Liefert die E-Mail-Adresse oder None."""
+    if not email and not password:
+        return None
+    with db() as conn:
+        if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            return None
+        email = valid_email(email)
+        _create_account(conn, email, name.strip()[:60] or email.split("@")[0], hash_pw(valid_pw(password)), "admin")
+    return email
+
+
 def cli_set_user(email, role, password):
     """Notzugang: Konto anlegen oder Passwort, Rolle und Sperre zurücksetzen."""
     if role not in ROLES:

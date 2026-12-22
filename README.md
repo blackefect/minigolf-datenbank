@@ -12,9 +12,15 @@ Technik: PostgreSQL, Python-API, nginx, Docker Compose. Die Oberfläche kommt oh
 ## Starten
 
 ```sh
-cp .env.example .env        # DB_PASSWORD ändern
+cp .env.example .env && chmod 600 .env     # DB_PASSWORD, INITIAL_ADMIN_EMAIL und INITIAL_ADMIN_PASSWORD eintragen
 docker compose up -d --build --wait
-docker compose exec api python app.py set-user name@example.org admin   # fragt nach dem Passwort
+```
+
+Das erste Admin-Konto entsteht nur, solange es noch kein Konto gibt. Danach das Passwort aus der `.env` entfernen.
+Weitere Konten anlegen oder ein Passwort zurücksetzen (fragt nach dem Passwort):
+
+```sh
+docker compose exec api python app.py set-user name@example.org admin
 ```
 
 Danach `http://localhost:8080` öffnen und unter „Einstellungen“ die Adresse der App und den SMTP-Server eintragen.

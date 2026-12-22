@@ -223,6 +223,13 @@ def main():
     if sys.argv[1:2] == ["set-user"]:
         with pool:
             return set_user(sys.argv[2:])
+    env = {k: os.environ.get(f"INITIAL_ADMIN_{k}", "") for k in ("EMAIL", "PASSWORD", "NAME")}
+    try:
+        email = accounts.create_initial_admin(env["EMAIL"], env["PASSWORD"], env["NAME"])
+        if email:
+            print(f"Erstes Admin-Konto {email} angelegt.", flush=True)
+    except ApiError as e:
+        print(f"Erstes Admin-Konto nicht angelegt, INITIAL_ADMIN_… in .env prüfen: {e}", flush=True)
     print(f"Minigolf-API auf http://{HOST}:{PORT}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 
