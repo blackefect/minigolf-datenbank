@@ -1,0 +1,7 @@
+# Zugangsdaten und echte Daten gehören nicht ins Repository
+.env
+backups/
+*.sql
+!api/schema.sql
+*.tar.gz
+__pycache__/

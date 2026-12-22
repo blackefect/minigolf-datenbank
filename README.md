@@ -1,0 +1,30 @@
+# Minigolf-Datenbank
+
+Web-App zum Erfassen und Auswerten von Minigolf-Ergebnissen: Runden Bahn für Bahn, Turniere, Statistik und Diagramme.
+
+- Anmeldung mit E-Mail und Passwort; jeder sieht nur eigene Ergebnisse und was mit ihm geteilt wurde (Personen, Gruppen)
+- Spielzettel fotografieren: Handschrifterkennung läuft lokal auf dem Server
+- Import von Ergebnisseiten des Verbands (Link) und von Screenshots
+- Einstellungen in der App: Titel, Farben, Registrierung, SMTP
+
+Technik: PostgreSQL, Python-API, nginx, Docker Compose. Die Oberfläche kommt ohne Build-Schritt aus.
+
+## Starten
+
+```sh
+cp .env.example .env        # DB_PASSWORD ändern
+docker compose up -d --build --wait
+docker compose exec -e MINIGOLF_NEW_PASSWORD='…' api python app.py set-user name@example.org admin
+```
+
+Danach `http://localhost:8080` öffnen und unter „Einstellungen“ die Adresse der App und den SMTP-Server eintragen.
+Voreingestellt ist ein Testserver (Mailpit): Er nimmt E-Mails an, stellt sie aber **nicht** zu.
+
+## Tests
+
+`tests/test_api.py` nur gegen eine eigene Testumgebung laufen lassen, nie gegen echte Daten; der Aufruf steht am Anfang der Datei.
+
+## Fremde Bestandteile
+
+Schrift Archivo (SIL Open Font License, `web/www/fonts/archivo-LICENSE.txt`). Das Ziffernmodell `api/digits.onnx` wurde mit den
+Skripten in `tools/handschrift` auf MNIST und Pendigits trainiert.

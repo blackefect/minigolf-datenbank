@@ -1,0 +1,4 @@
+psycopg[binary,pool]==3.*
+pillow==11.*
+numpy==2.*
+opencv-python-headless==5.1.0.95
