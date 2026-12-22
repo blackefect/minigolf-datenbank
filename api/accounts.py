@@ -341,10 +341,9 @@ def delete_me(body):
 # --- Benutzerverwaltung (Admin) ----------------------------------------------------
 
 def list_users(_):
-    rows = q("SELECT x.*, (SELECT count(*) FROM rounds r WHERE r.player_id = x.player_id) AS rounds "
-             f"FROM ({USER_SQL}) x ORDER BY lower(x.display_name)")
-    return [{**public_user(u), "active": u["active"], "created": u["created"], "last_login": u["last_login"], "rounds": u["rounds"]}
-            for u in rows]
+    """Konten für die Verwaltung; Ergebnisse gehören nicht dazu, auch nicht ihre Anzahl."""
+    rows = q(f"SELECT x.* FROM ({USER_SQL}) x ORDER BY lower(x.display_name)")
+    return [{**public_user(u), "active": u["active"], "created": u["created"], "last_login": u["last_login"]} for u in rows]
 
 
 def _role(body):
@@ -388,8 +387,8 @@ def add_user(body):
         user_id = _create_account(conn, email, username, name, pw_hash, role, with_player=role != "guest" and not pid)
         if pid:
             _link_player(conn, user_id, pid)
-        if gid and not conn.execute("INSERT INTO group_members(group_id, user_id) SELECT group_id, %s FROM group_members "
-                                    "WHERE group_id=%s AND user_id=%s RETURNING 1", (user_id, gid, uid())).fetchone():
+        if gid and not conn.execute("INSERT INTO group_members(group_id, user_id) SELECT id, %s FROM groups "
+                                    "WHERE id=%s AND owner_id=%s RETURNING 1", (user_id, gid, uid())).fetchone():
             raise ApiError(404, "Gruppe nicht gefunden")
         url = email and mail.link("password", _new_token(conn, user_id, "password", INVITE_HOURS))
     title = settings.get("title")

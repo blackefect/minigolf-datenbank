@@ -3,9 +3,10 @@
 Web-App zum Erfassen und Auswerten von Minigolf-Ergebnissen: Runden Bahn für Bahn, Turniere, Statistik und Diagramme.
 
 - Anmeldung mit E-Mail-Adresse oder, ohne E-Mail, mit Benutzername; ein Konto ist ein Spieler, und jeder sieht zunächst nur die eigenen Ergebnisse
-- Gruppen: Die Ergebnisse der Mitglieder werden gebündelt, und alle dürfen füreinander Runden eintragen; dazu Freigaben an einzelne Personen
+- Gruppen: vorhandene Spieler nach Namen oder per E-Mail einladen; wer annimmt, teilt seine Ergebnisse mit den Mitgliedern, und alle dürfen füreinander Runden eintragen
+- Strikte Trennung: Fremde Ergebnisse sieht nur, wer in derselben Gruppe ist oder eine persönliche Freigabe bekommen hat, auch in gemeinsamen Turnieren und als Admin
 - Turniere legt jeder für sich selbst oder mit Gruppenmitgliedern an
-- Anlagen aus dem [Minigolf-Atlas](https://www.minigolfsport.de/anlagenfinder.php) des Deutschen Minigolfsport Verbandes suchen und übernehmen
+- Anlagen aus dem [Minigolf-Atlas](https://www.minigolfsport.de/anlagenfinder.php) des Deutschen Minigolfsport Verbandes sind ohne Anlegen direkt wählbar
 - Spielzettel fotografieren: Handschrifterkennung läuft lokal auf dem Server
 - Import von Ergebnisseiten des Verbands (Link) und von Screenshots
 - Einstellungen in der App: Titel, Farben, Registrierung, SMTP
@@ -42,7 +43,7 @@ Ergebnisse von Spielern ohne Konto bleiben gespeichert. Unter „Benutzer“ leg
 ## Minigolf-Atlas
 
 Die API lädt das Verzeichnis beim ersten Start im Hintergrund und danach alle 30 Tage neu; dafür braucht sie Internetzugang.
-Der Atlas nennt keine Bahnzahl, voreingestellt sind 18 Bahnen.
+In der Liste „Meine Anlagen“ erscheint eine Anlage erst, wenn man sie auswählt. Der Atlas nennt keine Bahnzahl, voreingestellt sind 18 Bahnen.
 
 ## Tests
 

@@ -199,6 +199,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS shares_email_uniq ON shares (player_id, email)
 CREATE INDEX IF NOT EXISTS shares_user_idx ON shares (user_id);
 CREATE INDEX IF NOT EXISTS group_members_user_idx ON group_members (user_id);
 
+-- Einladungen in eine Gruppe: an einen vorhandenen Spieler (user_id) oder an eine E-Mail-Adresse; Mitglied wird, wer annimmt
+CREATE TABLE IF NOT EXISTS group_invites (
+    id       serial PRIMARY KEY,
+    group_id int  NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    user_id  int  REFERENCES users(id) ON DELETE CASCADE,
+    email    text,
+    created  timestamptz NOT NULL DEFAULT now(),
+    CHECK ((user_id IS NULL) <> (email IS NULL)),
+    UNIQUE (group_id, user_id),
+    UNIQUE (group_id, email)
+);
+
 -- Zentrale Rechteregeln; alle Abfragen der API gehen hierüber.
 CREATE OR REPLACE FUNCTION my_players(uid int) RETURNS SETOF int LANGUAGE sql STABLE AS $$
     SELECT player_id FROM users WHERE id = uid AND player_id IS NOT NULL
@@ -236,6 +248,12 @@ CREATE TABLE IF NOT EXISTS atlas (
 -- Aus dem Atlas übernommene Anlagen; kein Fremdschlüssel, weil Einträge dort verschwinden können
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS atlas_key text;
 CREATE UNIQUE INDEX IF NOT EXISTS courses_atlas_uniq ON courses (atlas_key);
+-- Wer welche Atlas-Anlage ausgewählt hat; andere erfahren davon nichts
+CREATE TABLE IF NOT EXISTS course_users (
+    course_id int NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    user_id   int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (course_id, user_id)
+);
 
 -- ---------------------------------------------------------------------------
 -- Einstellungen und Protokoll der versendeten E-Mails

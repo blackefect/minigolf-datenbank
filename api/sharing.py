@@ -1,4 +1,5 @@
-"""Ergebnisse teilen: Gruppen (alle sehen alles und erfassen füreinander) und Freigaben an einzelne Personen."""
+"""Ergebnisse teilen: Gruppen (alle sehen alles und erfassen füreinander) und Freigaben an einzelne Personen.
+Einladungen und Freigaben wirken erst, wenn die eingeladene Person zustimmt."""
 import secrets
 
 import psycopg
@@ -6,12 +7,19 @@ import psycopg
 import mail
 import settings
 from accounts import login_fields
-from core import ApiError, current_user, db, hit, hits, limit, q, text, uid
+from core import ApiError, current_user, db, hit, hits, limit, opt_int, q, text, uid
+from ocr import norm
+
+CANDIDATES = 8                # so viele Namen zeigt die Suche nach Spielern
+CONSENT = "In einer Gruppe sehen alle Mitglieder die Ergebnisse der anderen und dürfen füreinander Runden eintragen."
 
 
 def _my_logins():
-    """E-Mail-Adresse und Benutzername; an beide kann eine Freigabe gerichtet sein."""
+    """E-Mail-Adresse und Benutzername; an beide kann eine Freigabe oder Einladung gerichtet sein."""
     return [x for x in (current_user()["email"], current_user()["username"]) if x]
+
+
+FOR_ME = "(i.user_id = %s OR i.email = ANY(%s))"        # Einladungen an mich; Parameter: uid(), _my_logins()
 
 
 def overview(_):
@@ -19,17 +27,23 @@ def overview(_):
     me = uid()
     given = q("""SELECT id, email AS "to", can_enter, user_id IS NOT NULL AS active FROM shares
                  WHERE player_id IN (SELECT my_players(%s)) ORDER BY id""", (me,))
-    received = q("""SELECT s.id, u.display_name AS "from", coalesce(u.email, u.username) AS from_login, s.can_enter, s.user_id IS NOT NULL AS active
+    received = q("""SELECT s.id, u.display_name AS "from", coalesce(u.email, u.username) AS from_login, s.can_enter, s.user_id IS NOT NULL AS active,
+                           CASE WHEN s.user_id IS NOT NULL THEN s.player_id END AS player_id
                     FROM shares s JOIN users u ON u.player_id = s.player_id
                     WHERE s.user_id = %s OR (s.user_id IS NULL AND s.email = ANY(%s)) ORDER BY active, u.display_name""", (me, _my_logins()))
-    groups = q("""SELECT g.id, g.name, g.owner_id = %s AS is_owner, g.invite_code FROM groups g
-                  JOIN group_members m ON m.group_id = g.id AND m.user_id = %s ORDER BY g.name""", (me, me))
+    groups = q("""SELECT g.id, g.name, g.owner_id = %s AS is_owner, CASE WHEN g.owner_id = %s THEN g.invite_code END AS invite_code
+                  FROM groups g JOIN group_members m ON m.group_id = g.id AND m.user_id = %s ORDER BY g.name""", (me, me, me))
     members = q("""SELECT m.group_id, m.user_id, u.display_name AS name, u.player_id, m.user_id = %s AS is_me, g.owner_id = m.user_id AS is_owner
                    FROM group_members m JOIN users u ON u.id = m.user_id JOIN groups g ON g.id = m.group_id
                    WHERE m.group_id = ANY(%s) ORDER BY u.display_name""", (me, [g["id"] for g in groups]))
+    pending = q("""SELECT i.id, i.group_id, coalesce(i.email, u.display_name) AS "to" FROM group_invites i LEFT JOIN users u ON u.id = i.user_id
+                   WHERE i.group_id = ANY(%s) ORDER BY i.id""", ([g["id"] for g in groups if g["is_owner"]],))
     for g in groups:
         g["members"] = [m for m in members if m["group_id"] == g["id"]]
-    return {"given": given, "received": received, "groups": groups}
+        g["invites"] = [i for i in pending if i["group_id"] == g["id"]]
+    invited = q(f"""SELECT i.id, g.name, o.display_name AS "from" FROM group_invites i JOIN groups g ON g.id = i.group_id JOIN users o ON o.id = g.owner_id
+                    WHERE {FOR_ME} ORDER BY i.id""", (me, _my_logins()))
+    return {"given": given, "received": received, "groups": groups, "invited": invited}
 
 
 # --- Freigaben an einzelne Personen -------------------------------------------------
@@ -136,16 +150,74 @@ def renew_code(_, gid):
     return q("UPDATE groups SET invite_code=%s WHERE id=%s RETURNING invite_code", (_code(), _owner(gid)["id"]), one=True)
 
 
+def _parts(name):
+    return norm(name.replace("ß", "ss")).split()
+
+
+def find_candidates(params, gid):
+    """Vorhandene Spieler zum Einladen, gesucht nach Wortanfängen im Namen. Liefert nur Namen; bei gleichen Namen einen Hinweis zur Unterscheidung."""
+    g, words = _owner(gid), _parts(str(params.get("q") or "")[:60])
+    limit(("candidates", uid()), 300, 600)
+    if len("".join(words)) < 2:
+        return []
+    found = [u for u in q("""SELECT u.id, u.display_name AS name, u.email, u.username FROM users u WHERE u.active AND u.player_id IS NOT NULL
+                             AND NOT EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = %s AND m.user_id = u.id)
+                             AND NOT EXISTS (SELECT 1 FROM group_invites i WHERE i.group_id = %s AND i.user_id = u.id)
+                             ORDER BY u.display_name, u.id""", (g["id"], g["id"]))
+             if all(any(part.startswith(w) for part in _parts(u["name"])) for w in words)]
+    names = [_parts(u["name"]) for u in found]
+    return [{"user_id": u["id"], "name": u["name"], "hint": _hint(u) if names.count(_parts(u["name"])) > 1 else None} for u in found[:CANDIDATES]]
+
+
+def _hint(u):
+    """Zwei Personen gleichen Namens unterscheiden, ohne die E-Mail-Adresse zu verraten."""
+    return f"{u['email'][0]}…@{u['email'].split('@')[1]}" if u["email"] else u["username"]
+
+
 def invite_to_group(body, gid):
-    g, email = _member(gid), login_fields({"email": body.get("email")})[0]
-    limit(("share", uid()), 20, 3600)
-    who = current_user()["display_name"]
-    mail.link("join", "")
-    _invite(email, f"{who} lädt dich in die Gruppe {g['name']} ein",
-            [f"{who} lädt dich ein, der Minigolf-Gruppe {g['name']} beizutreten.",
-             "In einer Gruppe sehen alle Mitglieder die Ergebnisse der anderen und dürfen füreinander Runden eintragen."],
-            ("Gruppe beitreten", mail.link("join", g["invite_code"])))
-    return {"ok": True, "email": email}
+    """Einen vorhandenen Spieler (user_id) oder eine E-Mail-Adresse einladen; das kann nur die Gruppenleitung."""
+    g, user_id = _owner(gid), opt_int(body.get("user_id"), "Spieler")
+    limit(("share", uid()), 30, 3600)
+    if user_id:
+        u = q("SELECT id, display_name AS name, email FROM users WHERE id=%s AND active AND player_id IS NOT NULL", (user_id,), one=True)
+        if not u:
+            raise ApiError(404, "Diesen Spieler gibt es nicht mehr")
+        to, email, button = u["name"], u["email"], ("Einladung ansehen", _app("#sharing"))
+    else:
+        to = email = login_fields({"email": body.get("email")})[0]
+        button = ("Gruppe beitreten", mail.link("join", g["invite_code"]))
+    if q("SELECT 1 FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id=%s AND (u.id=%s OR u.email=%s)",
+         (g["id"], user_id, None if user_id else email), one=True):
+        raise ApiError(409, f"{to} ist schon in der Gruppe")
+    q("INSERT INTO group_invites(group_id, user_id, email) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING", (g["id"], user_id, None if user_id else email))
+    if email:
+        who = current_user()["display_name"]
+        _invite(email, f"{who} lädt dich in die Gruppe {g['name']} ein",
+                [f"{who} lädt dich ein, der Minigolf-Gruppe {g['name']} beizutreten.", CONSENT], button)
+    return {"ok": True, "to": to}
+
+
+def _join(conn, gid):
+    conn.execute("INSERT INTO group_members(group_id, user_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (gid, uid()))
+    conn.execute(f"DELETE FROM group_invites i WHERE i.group_id=%s AND {FOR_ME}", (gid, uid(), _my_logins()))
+
+
+def accept_invite(_, iid):
+    with db() as conn:
+        g = conn.execute(f"SELECT g.id, g.name FROM group_invites i JOIN groups g ON g.id = i.group_id WHERE i.id=%s AND {FOR_ME}",
+                         (int(iid), uid(), _my_logins())).fetchone()
+        if not g:
+            raise ApiError(404, "Diese Einladung gibt es nicht mehr")
+        _join(conn, g["id"])
+    return g
+
+
+def delete_invite(_, iid):
+    """Ablehnen (wer eingeladen ist) oder zurückziehen (Gruppenleitung)."""
+    if not q(f"DELETE FROM group_invites i WHERE i.id=%s AND ({FOR_ME} OR i.group_id IN (SELECT id FROM groups WHERE owner_id=%s)) RETURNING i.id",
+             (int(iid), uid(), _my_logins(), uid()), one=True):
+        raise ApiError(404, "Diese Einladung gibt es nicht mehr")
+    return {"ok": True}
 
 
 def _by_code(params):
@@ -162,7 +234,8 @@ def preview_group(params):
 
 def join_group(body):
     g = _by_code(body)
-    q("INSERT INTO group_members(group_id, user_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (g["id"], uid()))
+    with db() as conn:
+        _join(conn, g["id"])
     return g
 
 

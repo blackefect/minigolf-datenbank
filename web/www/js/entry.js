@@ -64,7 +64,7 @@ $('tourRound').addEventListener('change', () => {
   selectTourRound(t, +$('tourRound').value); renderEntry();
 });
 
-const entryEmpty = c => !enterable().length ? 'Mit diesem Konto ist kein Spieler verknüpft. Du kannst hier nur Runden für Mitglieder deiner Gruppen erfassen.'
+const entryEmpty = c => !enterable().length ? 'Mit diesem Konto ist kein Spieler verknüpft.' + (isAdmin() ? '<br><button type="button" style="margin-top:10px" data-mkplayer>Mit diesem Konto spielen</button>' : ' Ein Admin kann das unter „Benutzer“ ändern.')
   : !c ? 'Bitte eine Anlage wählen.' : 'Bitte mindestens einen Spieler auswählen.';
 function renderEntry() {
   renderKind();
@@ -114,6 +114,23 @@ function updateTotals() {
     el.title = `${n} von ${entryCourse()?.holes ?? 0} Bahnen`;
   });
 }
+// Runde auf einer bestimmten Anlage beginnen (Knöpfe mit data-play)
+document.addEventListener('click', e => {
+  const id = +e.target.closest('[data-play]')?.dataset.play; if (!id) return;
+  if ((id !== entry.course || entry.tournament) && entry.players.some(hasScores)) {
+    if (!confirm('Unter „Runde erfassen“ sind noch nicht gespeicherte Schläge. Verwerfen?')) return;
+    entry.scores = {}; delete entry.hole;
+  }
+  if (entry.tournament) { entry.tournament = null; entry.kind = 'training'; }
+  if (id !== entry.course) { entry.course = id; entry.scores = {}; delete entry.hole; }
+  $('course').value = id; renderEntry(); showTab('entry');
+});
+// Admin-Konto ohne Spieler: auf Wunsch einen anlegen
+document.addEventListener('click', async e => {
+  if (!e.target.closest('[data-mkplayer]')) return;
+  try { await put('users/' + me.id, { player_id: 'new' }); me = await api('me'); await loadPlayers(); entry.players = [me.player_id]; renderEntry(); await reload(); }
+  catch (err) { gmsg(err.message); msg(err.message, false); }
+});
 function clearEntry(keepPlayers = true) {
   entry.scores = {}; delete entry.hole; entry.note = ''; $('note').value = '';
   entry.date = $('date').value = iso(new Date());

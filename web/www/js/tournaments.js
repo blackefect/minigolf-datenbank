@@ -2,7 +2,7 @@
 let tourSel = null, tournamentsLoaded = false;
 // Entwicklung über alle Turniere: Schnitt je Bahn und Platzierung je Turnier für einen Spieler
 const tourResults = () => Object.fromEntries(tournaments.filter(t => t.results.length).map(t =>
-  [t.id, { n: t.results.length, list: t.results.map(x => ({ pid: x.player_id, played: x.played, total: x.total, place: x.place, holes: x.played * t.holes })) }]));
+  [t.id, { n: t.ranked, list: t.results.map(x => ({ pid: x.player_id, played: x.played, total: x.total, place: x.place, holes: x.played * t.holes })) }]));
 function renderTourDev() {
   const res = tourResults(), sel = $('tourDevPlayer');
   const counts = {}; Object.values(res).forEach(t => t.list.forEach(x => counts[x.pid] = (counts[x.pid] || 0) + 1));
@@ -48,7 +48,7 @@ function renderTourTable() {
   $('tourTable').innerHTML = table(['Datum', 'Turnier', 'Anlage', '#Runden', '#Teilnehmer', 'Erfasst', 'Führung', 'Status'], tournaments.map(t => {
     const need = t.required;
     return `<tr data-tid="${t.id}" class="${t.id === tourSel ? 'sel' : ''}"><td style="white-space:nowrap">${tourSpan(t)}</td><td><b>${esc(t.name)}</b></td><td>${courseName(t.course, t.location)}</td>
-      <td class="num">${t.round_count}</td><td class="num">${t.player_ids.length}</td><td>${t.entered} / ${need}</td>
+      <td class="num">${t.round_count}</td><td class="num">${t.player_ids.length + t.hidden}</td><td>${t.entered} / ${need}</td>
       <td>${t.leader ? `${esc(t.leader)} <span class="muted">${t.leader_total}</span>` : '–'}</td>
       <td>${tourComplete(t) ? '<span class="status done">Abgeschlossen</span>' : t.entered ? '<span class="status run">Läuft</span>' : '<span class="status">Geplant</span>'}</td></tr>`;
   }), 'Noch keine Turniere angelegt.');
@@ -66,7 +66,7 @@ async function showTournament(id) {
     `<td class="num"><b>${x.played ? x.total : '–'}</b>${x.played && x.played < x.required ? `<span class="sub">${x.played} von ${x.required}</span>` : x.required < n ? `<span class="sub">${x.required} Runden</span>` : ''}</td><td class="num">${x.aces}</td>
      <td class="num">${x.played ? num(x.total / (x.played * t.holes), 2) : '–'}</td></tr>`).join('');
   $('tourDetail').innerHTML = `<h2>${esc(t.name)}</h2>
-    <div class="meta">${tourSpan(t)}${t.end_on ? ` (${Math.round((new Date(t.end_on) - new Date(t.played_on)) / 864e5) + 1} Tage)` : ''} · ${esc(t.course)}${t.location ? ' (' + esc(t.location) + ')' : ''} · ${n} ${n === 1 ? 'Runde' : 'Runden'} · ${t.player_ids.length} Teilnehmer${t.note ? ' · ' + esc(t.note) : ''}</div>
+    <div class="meta">${tourSpan(t)}${t.end_on ? ` (${Math.round((new Date(t.end_on) - new Date(t.played_on)) / 864e5) + 1} Tage)` : ''} · ${esc(t.course)}${t.location ? ' (' + esc(t.location) + ')' : ''} · ${n} ${n === 1 ? 'Runde' : 'Runden'} · ${t.player_ids.length + t.hidden} Teilnehmer${t.note ? ' · ' + esc(t.note) : ''}</div>
     <div class="tour-actions">
       ${next ? `${t.enter_ids.length ? `<button type="button" class="need-member" data-tact="enter" data-round="${next}">Runde ${next} erfassen</button>` : ''}` : '<span class="status done" style="align-self:center">Alle Runden erfasst</span>'}
       <button type="button" class="ghost need-member" data-tact="import">Ergebnis importieren</button>
@@ -74,13 +74,14 @@ async function showTournament(id) {
       <button type="button" class="ghost" data-tact="close">Schließen</button>
     </div>
     <div class="scroll"><table class="stand"><tr><th class="num">Platz</th><th>Spieler</th>${rs.map(r => `<th class="r">R${r}${t.end_on && roundDates(r) ? `<span class="sub">${roundDates(r)}</span>` : ''}</th>`).join('')}<th class="num">Gesamt</th><th class="num">Asse</th><th class="num">Ø/Bahn</th></tr>${rows}</table></div>
+    ${t.hidden ? `<p class="hint">${t.hidden === 1 ? 'Ein weiterer Teilnehmer ist' : `${t.hidden} weitere Teilnehmer sind`} hier nicht zu sehen: Ergebnisse zeigen sich nur Mitglieder derselben Gruppe. Der Platz gilt im ganzen Teilnehmerfeld.</p>` : ''}
     <div class="vhead hidden" id="tourHlWrap" style="margin-top:18px"><span>Hervorheben</span><select id="tourHl" aria-label="Spieler hervorheben" style="font-size:13px"></select></div>
     <div class="vchart" id="tourRoundChart"></div>`;
   $('tourDetail').classList.remove('hidden');
   $('tourDetail').dataset.id = t.id;
   tourDetailData = t; tourRoundChart(t);
 }
-// Turnierdetail: Schläge je Runde – gewählter Spieler hervorgehoben, Schnitt aller Teilnehmer, übrige Teilnehmer blass
+// Turnierdetail: Schläge je Runde – gewählter Spieler hervorgehoben, Schnitt der sichtbaren Teilnehmer, übrige blass
 let tourHl = null;
 function tourRoundChart(t) {
   const el = $('tourRoundChart'), n = t.round_count, st = t.standings.filter(x => x.played);
@@ -93,19 +94,20 @@ function tourRoundChart(t) {
   const hl = st.find(x => x.player_id === tourHl);
   const rankAfter = r => {   // Platz nach Runde r+1 unter allen, die die Runden 1..r+1 gespielt haben
     const sums = st.map(x => { let s = 0; for (let k = 0; k <= r; k++) { const v = val(x, k); if (v == null) return null; s += v; } return { pid: x.player_id, s }; }).filter(Boolean);
-    const me_ = sums.find(z => z.pid === tourHl); if (!me_) return null;
+    const me_ = sums.find(z => z.pid === tourHl); if (!me_ || t.hidden) return null;
     return { place: 1 + sums.filter(z => z.s < me_.s).length, of: sums.length };
   };
+  const avgName = t.hidden ? 'Schnitt der gezeigten Teilnehmer' : 'Schnitt aller Teilnehmer';
   const best = r => { const v = st.filter(x => val(x, r) != null); if (!v.length) return null; const b = Math.min(...v.map(x => val(x, r))); return { b, who: v.filter(x => val(x, r) === b).map(x => x.player) }; };
   const others = st.filter(x => x !== hl).map(x => ({ name: x.player, cls: '--muted', mark: 'line', faint: true, noLegend: true, values: Array.from({ length: n }, (_, r) => val(x, r)) }));
   mountChart(el, { title: 'Verlauf über die Runden', sub: 'Schläge je Runde · weniger ist besser', n, xLabel: i => 'R' + (i + 1), type: 'line', yFmt: (v, d) => num(v, d),
-    series: [...others, { name: 'Schnitt aller Teilnehmer', cls: '--c-tu', mark: 'both', values: avg }, { name: hl.player, cls: '--c-tr', mark: 'both', values: Array.from({ length: n }, (_, r) => val(hl, r)) }],
+    series: [...others, ...(others.length ? [{ name: avgName, cls: '--c-tu', mark: 'both', values: avg }] : []), { name: hl.player, cls: '--c-tr', mark: 'both', values: Array.from({ length: n }, (_, r) => val(hl, r)) }],
     legendExtra: others.length ? [{ name: 'Übrige Teilnehmer', cls: '--muted', mark: 'line' }] : [],
     tip: i => { const v = val(hl, i), rk = v != null && rankAfter(i), b = best(i);
       return { head: `Runde ${i + 1}`, rows: [
         ...(v != null ? [{ name: hl.player + (rk ? ` · danach Platz ${rk.place} von ${rk.of}` : ''), cls: '--c-tr', value: v }] : [{ name: hl.player + ' · nicht gespielt', cls: '--c-tr', value: '–' }]),
-        ...(avg[i] != null ? [{ name: 'Schnitt aller Teilnehmer', cls: '--c-tu', value: num(avg[i], 1) }] : []),
-        ...(b ? [{ name: 'Rundenbestes Ergebnis · ' + b.who.join(', '), cls: '--muted', value: b.b }] : [])],
+        ...(others.length && avg[i] != null ? [{ name: avgName, cls: '--c-tu', value: num(avg[i], 1) }] : []),
+        ...(b && !t.hidden ? [{ name: 'Rundenbestes Ergebnis · ' + b.who.join(', '), cls: '--muted', value: b.b }] : [])],
         foot: v != null ? 'Klicken zeigt die Runde' : '' }; },
     onClick: i => { const r = hl.rounds[i + 1]; if (r) openRound(r.id); } });
   $('tourHlWrap').classList.remove('hidden');

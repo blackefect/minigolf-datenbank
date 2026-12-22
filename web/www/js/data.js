@@ -3,20 +3,8 @@ async function loadPlayers() {
   allPlayers = await api('players');
   entry.players = entry.players.filter(id => allPlayers.some(p => p.id === id));
   renderEntry();
-  renderPlayerTable();
 }
 const enterable = () => allPlayers.filter(p => p.can_enter);          // für diese Spieler darf ich Runden erfassen
-function playerTag(p) {
-  if (p.access === 'own') return '<span class="tag gold">Du</span>';
-  return p.groups ? p.groups.map(g => `<span class="tag">${esc(g)}</span>`).join('') : '<span class="tag">mit dir geteilt</span>';
-}
-function renderPlayerTable() {
-  const n = v => v || '–';
-  $('playerCount').textContent = allPlayers.length > 1 ? allPlayers.length : '';
-  $('playerTable').innerHTML = table(['Spieler', '#Runden', '#Turniere'], allPlayers.map(p =>
-    `<tr data-pid="${p.id}" class="${p.id === playerSel ? 'sel' : ''}"><td>${esc(p.name)}${playerTag(p)}</td><td class="num">${n(p.rounds)}</td><td class="num">${n(p.tournaments)}</td></tr>`),
-    'Mit diesem Konto ist kein Spieler verknüpft, und niemand teilt Ergebnisse mit dir.');
-}
 async function loadCourses(selectId) {
   courses = await api('courses');
   const opt = c => `<option value="${c.id}">${esc(c.name)}${c.location ? ' (' + esc(c.location) + ')' : ''} · ${c.holes} Bahnen</option>`;

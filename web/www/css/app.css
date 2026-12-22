@@ -99,6 +99,7 @@ label small { font-weight:400; color:var(--muted); font-size:13px; }
 .rail nav button:hover, .railfoot button:hover { background:rgba(255,255,255,.07); color:#fff; }
 .rail nav button.on { background:rgba(255,255,255,.12); color:#fff; font-weight:600; }
 .rail nav button.on .ic { color:var(--accent); }
+#moreBtn.dot { position:relative; } #moreBtn.dot::after { content:""; position:absolute; top:7px; left:calc(50% + 12px); width:9px; height:9px; border-radius:50%; background:var(--accent); }
 .badge { margin-left:auto; min-width:22px; padding:0 6px; border-radius:11px; background:var(--accent); color:#1b1400; font-size:12px; font-weight:700; line-height:22px; text-align:center; }
 .rail :focus-visible, .tabbar :focus-visible, .lr:focus-visible { outline-color:var(--accent); }
 .railfoot { margin-top:auto; } .railfoot button { background:transparent; border:none; color:#c3d2e7; font-weight:500; }
@@ -320,6 +321,7 @@ details.ocrtext pre { max-height:160px; overflow:auto; }
 
 /* --- Schmale Fenster und Handy --- */
 @media (max-width:899px) {
+  html { scroll-padding-bottom:calc(var(--bar) + 16px + env(safe-area-inset-bottom)); }      /* Felder nie unter der Leiste */
   .topbar { display:flex; align-items:center; justify-content:space-between; background:var(--deep); color:#fff; padding:calc(9px + env(safe-area-inset-top)) 16px 9px; }
   .topbar b { font-size:17px; font-weight:700; font-stretch:108%; } .topbar .avatar { border:none; padding:0; width:34px; height:34px; }
   .tabbar { position:fixed; inset:auto 0 0; z-index:20; display:grid; grid-auto-flow:column; grid-auto-columns:1fr; height:calc(var(--bar) + env(safe-area-inset-bottom)); padding-bottom:env(safe-area-inset-bottom); background:var(--deep); }

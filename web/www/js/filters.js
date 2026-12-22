@@ -11,7 +11,7 @@ function periodRange(p) {
     default: return ['', ''];
   }
 }
-// who: wessen Ergebnisse, z. B. { player: 5 } oder { team: 2 }; {} = alle, die ich sehen darf
+// who: wessen Ergebnisse, { player: 5 } oder { team: 2 }; ohne Angabe nur meine eigenen
 const MINE = () => ({ player: me.player_id || 0 });
 function filterQuery(who = MINE()) {
   const [from, to] = periodRange($('fPeriod').value);

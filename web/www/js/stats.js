@@ -13,7 +13,7 @@ function renderCourseTable() {
   const row = ({ c, s = {} }) =>
     `<tr data-cid="${c.id}" class="${c.id === courseSel ? 'sel' : ''}"><td>${courseName(c.name, c.location)}</td><td class="num">${c.holes}</td>
      <td class="num">${s.rounds ?? 0}</td><td>${fmtDate(s.last)}</td>
-     <td class="act">${c.can_edit ? `<button type="button" data-edit="${c.id}">Bearbeiten</button><button type="button" class="danger" data-delc="${c.id}">Löschen</button>` : ''}</td></tr>`;
+     <td class="act"><button type="button" class="need-member" data-play="${c.id}">Runde erfassen</button>${c.can_edit ? `<button type="button" data-edit="${c.id}">Bearbeiten</button><button type="button" class="danger" data-delc="${c.id}">Löschen</button>` : ''}</td></tr>`;
   const cols = 5;
   const groups = folderGroups(list.map(x => x.c));
   const rows = groups.length > 1 || groups[0]?.[0]
@@ -24,18 +24,19 @@ function renderCourseTable() {
       })
     : list.map(row);
   $('courseTable').innerHTML = table(['Anlage', '#Bahnen', '#Runden', 'Zuletzt gespielt', ''], rows,
-    words.length ? 'Keine Anlage gefunden.' : 'Noch keine Anlagen angelegt.');
+    words.length ? `Keine deiner Anlagen passt dazu. <button type="button" class="linkbtn need-member" data-atlas="" data-q="${esc($('courseSearch').value)}">In allen Anlagen suchen</button>`
+      : 'Noch keine Anlage ausgewählt. Suche oben unter allen Anlagen.');
 }
 // eingeklappte Ordner (0 = ohne Ordner) bleiben gespeichert
 const foldClosed = new Set(JSON.parse(localStorage.getItem('minigolfFolds') || '[]'));
 
 // Wert je Rundenart mit Rundenzahl darunter
-const kindCell = (v, n, cls = '', d = 2) => `<td class="num ${cls}">${n ? `<b>${num(v, d)}</b><span class="sub">${n} ${n == 1 ? 'Runde' : 'Runden'}</span>` : '–'}</td>`;
+const kindCell = (v, n, cls = '', d = 2) => `<td class="num ${cls}">${n ? `<b>${num(v, d)}</b><span class="sub">${nRounds(n)}</span>` : '–'}</td>`;
 
 // Übersicht: die jüngste Runde als Bahnenband, jede Säule eine Bahn, Asse in Gold
 function renderLastRound() {
   const r = rounds[0], el = $('lastRound');
-  if (!me.player_id) return void (el.innerHTML = `<div class="lr-empty"><h2>Konto ohne eigene Ergebnisse</h2><p>Mit diesem Konto ist kein Spieler verknüpft.${isAdmin() ? ' Es dient der Verwaltung; unter „Benutzer“ kannst du ihm einen Spieler geben.' : ' Freigegebene Ergebnisse findest du unter „Gruppen“ und „Spieler“.'}</p></div>`);
+  if (!me.player_id) return void (el.innerHTML = `<div class="lr-empty"><h2>Konto ohne eigene Ergebnisse</h2><p>Mit diesem Konto ist kein Spieler verknüpft.${isAdmin() ? ' Es dient der Verwaltung. Möchtest du damit auch spielen, kannst du das jetzt einschalten.' : ' Freigegebene Ergebnisse findest du unter „Gruppen“.'}</p>${isAdmin() ? '<button type="button" class="accent" data-mkplayer>Mit diesem Konto spielen</button>' : ''}</div>`);
   if (!r) {
     el.innerHTML = `<div class="lr-empty"><h2>Noch keine Runde${filterActive() ? ' in dieser Auswahl' : ''}</h2><p>${filterActive() ? 'Mit den aktuellen Filtern gibt es keine Ergebnisse.' : 'Erfasse deine erste Runde, dann erscheint sie hier Bahn für Bahn.'}</p>
       ${filterActive() ? '' : '<button type="button" class="accent need-member" data-nav="entry">Runde erfassen</button>'}</div>`;
@@ -60,10 +61,10 @@ function renderStats(st) {
     [num(s.rounds_tu), 'Turnier', kindDetail('tu')],
   ]);
 
-  courseStats = st.courses; renderCourseTable(); renderPlayerTable();
+  courseStats = st.courses; renderCourseTable();
   if (courseSel) showCourse(courseSel, true);
-  if (playerSel) showPlayer(playerSel, true);
   if (groupSel) showGroup(groupSel, true);
+  if (playerSel) showPlayer(playerSel, true);
 
   $('groupLabel').textContent = GROUP_LABEL[st.group];
   const tl = st.timeline.slice().reverse(), tn = tl.length, pl = i => periodLabel(tl[i].period, st.group);

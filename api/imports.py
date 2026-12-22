@@ -205,8 +205,9 @@ def read_result_link(body):
 def match_course(res):
     # Anlage: alle Wörter des Anlagennamens kommen in Anlage oder Turniername der Seite vor
     page = name_tokens(f"{res['course']} {res['tournament']}")
+    cond, args = courses.listed()
     scored = sorted(((len(name_tokens(c["name"])) + len(name_tokens(c["location"]) & page), c["id"])
-                     for c in q("SELECT id, name, location, holes FROM courses")
+                     for c in q(f"SELECT c.id, c.name, c.location, c.holes FROM courses c WHERE {cond}", args)
                      if name_tokens(c["name"]) and name_tokens(c["name"]) <= page and c["holes"] == res["holes"]),
                     reverse=True)
     return scored[0][1] if scored and (len(scored) == 1 or scored[0][0] > scored[1][0]) else None

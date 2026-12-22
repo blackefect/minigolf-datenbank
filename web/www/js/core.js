@@ -26,6 +26,7 @@ function openDlg(id, focusId) {
 document.querySelectorAll('dialog [data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
 // --- Formatierung ---
+const nRounds = n => `${n} ${n == 1 ? 'Runde' : 'Runden'}`;
 const num = (v, d = 0) => v == null ? '–' : Number(v).toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = v => v == null ? '–' : num(v, 1) + ' %';
 const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('de-DE') : '–';
@@ -52,13 +53,13 @@ const tilesHtml = items => '<div class="tiles">' + items.map(([v, l, d]) =>
   `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`).join('') + '</div>';
 
 // --- Seiten ---
-const TABS = { overview: 'Übersicht', rounds: 'Runden', entry: 'Runde erfassen', tournaments: 'Turniere', timeline: 'Verlauf', players: 'Spieler',
+const TABS = { overview: 'Übersicht', rounds: 'Runden', entry: 'Runde erfassen', tournaments: 'Turniere', timeline: 'Verlauf',
                courses: 'Anlagen', sharing: 'Gruppen', account: 'Mein Konto', users: 'Benutzer', settings: 'Einstellungen' };
 const NO_FILTER = ['entry', 'tournaments', 'sharing', 'account', 'users', 'settings'];
 const currentTab = () => location.hash.slice(1);
-function showFilters() {           // eine geöffnete Gruppe lässt sich ebenfalls filtern
+function showFilters() {           // eine geöffnete Gruppe oder Person lässt sich ebenfalls filtern
   const page = document.body.dataset.page;
-  $('filterBar').classList.toggle('hidden', NO_FILTER.includes(page) && !(page === 'sharing' && groupSel));
+  $('filterBar').classList.toggle('hidden', NO_FILTER.includes(page) && !(page === 'sharing' && (groupSel || playerSel)));
 }
 function showTab(name) {
   if (!TABS[name] || (name === 'entry' && !canEdit()) || (['users', 'settings'].includes(name) && !isAdmin())) name = 'overview';

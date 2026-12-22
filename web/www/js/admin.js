@@ -8,9 +8,9 @@ async function loadUsers() {
   let regs;
   try { [users, regs, loose] = await Promise.all([api('users'), api('registrations'), api('players/unlinked')]); } catch (e) { return msg(e.message, false, 'userMsg'); }
   $('userCount').textContent = users.length + (users.length === 1 ? ' Konto' : ' Konten');
-  $('userTable').innerHTML = table(['Name', 'Anmeldung mit', 'Rolle', '#Runden', 'Angelegt', 'Zuletzt angemeldet', ''], users.map(u =>
-    `<tr><td><b>${esc(u.name)}</b>${u.id === me.id ? '<span class="tag gold">Du</span>' : ''}${u.active ? '' : '<span class="tag">gesperrt</span>'}</td><td>${u.email ? esc(u.email) : `${esc(u.username)}<span class="tag">Benutzername</span>`}</td>
-     <td>${u.role_name}</td><td class="num">${u.player_id ? u.rounds : '<span class="muted">kein Spieler</span>'}</td><td>${day(u.created)}</td><td>${day(u.last_login)}</td>
+  $('userTable').innerHTML = table(['Name', 'Anmeldung mit', 'Rolle', 'Angelegt', 'Zuletzt angemeldet', ''], users.map(u =>
+    `<tr><td><b>${esc(u.name)}</b>${u.id === me.id ? '<span class="tag gold">Du</span>' : ''}${u.active ? '' : '<span class="tag">gesperrt</span>'}${u.player_id ? '' : '<span class="tag">spielt nicht</span>'}</td><td>${u.email ? esc(u.email) : `${esc(u.username)}<span class="tag">Benutzername</span>`}</td>
+     <td>${u.role_name}</td><td>${day(u.created)}</td><td>${day(u.last_login)}</td>
      <td class="act"><button type="button" data-uedit="${u.id}">Bearbeiten</button>${u.id === me.id ? '' : `<button type="button" class="danger" data-udel="${u.id}">Löschen</button>`}</td></tr>`));
   showRegCount(regs); $('regBox').classList.toggle('hidden', !regs.length);
   $('regTable').innerHTML = table(['Name', 'Anmeldung mit', 'Registriert', 'Gültig bis', ''], regs.map(r =>
@@ -27,7 +27,7 @@ $('looseTable').addEventListener('click', async e => {
   const { ladd, ldel } = e.target.dataset, p = loose.find(x => x.id == (ladd || ldel)); if (!p) return;
   $('userMsg').textContent = '';
   if (ladd) return openUser(null, p);
-  if (!confirm(`„${p.name}“ endgültig löschen?${p.rounds ? ` ${p.rounds} Runden gehen verloren, auch in Turnierranglisten.` : ''}`)) return;
+  if (!confirm(`„${p.name}“ endgültig löschen?${p.rounds ? ` ${p.rounds} Runden gehen verloren.` : ''}`)) return;
   try { await del(`players/unlinked/${p.id}?force=1`); await loadUsers(); reload(); msg(`„${p.name}“ gelöscht.`, true, 'userMsg'); } catch (err) { msg(err.message, false, 'userMsg'); }
 });
 $('regTable').addEventListener('click', async e => {
@@ -61,12 +61,13 @@ async function openUser(u, p) {
   $('uName').value = u?.name || p?.name || ''; $('uEmail').value = u?.email || ''; $('uPw').value = ''; $('uRole').value = u?.role || 'member';
   $('uUsername').value = u?.username || (p ? norm(p.name).replace(/ß/g, 'ss').replace(/[^a-z0-9._-]+/g, '.').slice(0, 32) : '');
   $('uPlayer').innerHTML = `<option value="">${u && !u.player_id ? 'Kein Spieler' : 'Keine'}</option>${u && !u.player_id ? '<option value="new">Neuer Spieler</option>' : ''}` +
-    loose.map(x => `<option value="${x.id}">${esc(x.name)} (${x.rounds} ${x.rounds === 1 ? 'Runde' : 'Runden'})</option>`).join('');
+    loose.map(x => `<option value="${x.id}">${esc(x.name)} (${nRounds(x.rounds)})</option>`).join('');
   $('uPlayer').value = p?.id || '';
   $('uPlayerRow').classList.toggle('hidden', !loose.length && !(u && !u.player_id));
   if (!u) await loadSharing();
-  $('uGroup').innerHTML = '<option value="">Keine Gruppe</option>' + sharing.groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
-  $('uGroupRow').classList.toggle('hidden', !!u || !sharing.groups.length);
+  const mine = sharing.groups.filter(g => g.is_owner);
+  $('uGroup').innerHTML = '<option value="">Keine Gruppe</option>' + mine.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+  $('uGroupRow').classList.toggle('hidden', !!u || !mine.length);
   $('uModeRow').classList.toggle('hidden', !!u);
   $('uActiveRow').classList.toggle('hidden', !u || u.id === me.id); $('uActive').checked = u ? u.active : true;
   if (u) $('uSave').textContent = 'Speichern';
@@ -79,7 +80,7 @@ $('userTable').addEventListener('click', e => {
   $('userMsg').textContent = '';
   if (uedit) return openUser(u);
   $('userDelDlg').dataset.id = u.id;
-  $('userDelText').textContent = `Soll das Konto von ${u.name} gelöscht werden? Es enthält ${u.rounds} ${u.rounds === 1 ? 'Runde' : 'Runden'}.`;
+  $('userDelText').textContent = `Soll das Konto von ${u.name} gelöscht werden?`;
   $('userDelForm').reset(); openDlg('userDelDlg');
 });
 $('userDelForm').addEventListener('submit', async e => {

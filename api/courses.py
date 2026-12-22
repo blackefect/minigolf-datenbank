@@ -3,20 +3,35 @@ import psycopg
 
 import settings
 from core import ApiError, db, is_admin, opt_int, q, text, uid
+from rounds import TOUR_VISIBLE, VISIBLE, me
 
 DUPLICATE = "Eine Anlage mit diesem Namen und Ort gibt es bereits"
 FOLDER_TAKEN = "Einen Ordner mit diesem Namen gibt es bereits"
 
 
+def listed():
+    """Bedingung und Parameter: Anlagen c in meiner Liste. Admins pflegen alle; sonst fehlen Atlas-Anlagen, die nur andere nutzen."""
+    return (f"""(%s OR c.atlas_key IS NULL OR EXISTS (SELECT 1 FROM course_users cu WHERE cu.course_id = c.id AND cu.user_id = %s)
+                 OR c.id IN (SELECT course_id FROM rounds WHERE {VISIBLE}) OR c.id IN (SELECT t.course_id FROM tournaments t WHERE {TOUR_VISIBLE}))""",
+            (is_admin(), uid(), *me(3)))
+
+
 def list_courses(_):
-    return q("""
+    """rounds zählt nur eigene Runden; used (für alle, die ändern dürfen): Es gibt überhaupt Runden, die Bahnzahl steht fest."""
+    cond, args = listed()
+    rows = q(f"""
         SELECT c.id, c.name, c.location, c.holes, c.folder_id,
-               (SELECT count(*) FROM rounds r WHERE r.course_id = c.id) AS rounds,
-               (%(admin)s OR c.created_by = %(u)s) AS can_edit,
+               (SELECT count(*) FROM rounds r WHERE r.course_id = c.id AND r.player_id IN (SELECT my_players(%s))) AS rounds,
+               (%s OR c.created_by = %s) IS TRUE AS can_edit,
+               EXISTS (SELECT 1 FROM rounds r WHERE r.course_id = c.id) AS used,
                ARRAY(SELECT ch.name FROM generate_series(1, c.holes) g
                      LEFT JOIN course_holes ch ON ch.course_id = c.id AND ch.hole = g
                      ORDER BY g) AS hole_names
-        FROM courses c ORDER BY c.name""", {"admin": is_admin(), "u": uid()})
+        FROM courses c WHERE {cond} ORDER BY c.name""", (uid(), is_admin(), uid(), *args))
+    for r in rows:
+        if not r["can_edit"]:
+            del r["used"]
+    return rows
 
 
 def may_add():
@@ -47,8 +62,8 @@ def _fields(body):
 
 
 def _editable(conn, cid):
-    c = conn.execute("""SELECT c.*, (SELECT count(*) FROM rounds r WHERE r.course_id = c.id) AS rounds,
-                               (SELECT count(*) FROM rounds r WHERE r.course_id = c.id AND r.created_by IS DISTINCT FROM %s) AS foreign_rounds
+    c = conn.execute("""SELECT c.*, EXISTS (SELECT 1 FROM rounds r WHERE r.course_id = c.id) AS used,
+                               EXISTS (SELECT 1 FROM rounds r WHERE r.course_id = c.id AND r.player_id NOT IN (SELECT my_players(%s))) AS used_by_others
                         FROM courses c WHERE c.id=%s FOR UPDATE""", (uid(), int(cid))).fetchone()
     if not c:
         raise ApiError(404, "Anlage nicht gefunden")
@@ -78,9 +93,8 @@ def update_course(body, cid):
     try:
         with db() as conn:
             old = _editable(conn, cid)
-            if f["holes"] != old["holes"] and old["rounds"]:
-                raise ApiError(409, f"Die Bahnzahl kann nicht geändert werden, da bereits {old['rounds']} "
-                                    "Runde(n) auf dieser Anlage gespeichert sind")
+            if f["holes"] != old["holes"] and old["used"]:
+                raise ApiError(409, "Die Bahnzahl kann nicht geändert werden, da auf dieser Anlage bereits Runden gespeichert sind")
             if not is_admin():
                 f["folder_id"] = old["folder_id"]
             course = conn.execute("UPDATE courses SET name=%s, location=%s, holes=%s, folder_id=%s WHERE id=%s "
@@ -97,12 +111,12 @@ def delete_course(params, cid):
     """Anlage löschen; hat sie Runden, nur mit force=1. Runden anderer Benutzer kann nur ein Admin mitlöschen."""
     with db() as conn:
         c = _editable(conn, cid)
-        if c["foreign_rounds"] and not is_admin():
+        if c["used_by_others"] and not is_admin():
             raise ApiError(409, "Auf dieser Anlage haben auch andere gespielt. Löschen kann sie nur ein Admin.")
-        if c["rounds"] and params.get("force") != "1":
-            raise ApiError(409, f"Auf „{c['name']}“ sind {c['rounds']} Runde(n) gespeichert. Löschen nur mit ausdrücklicher Bestätigung.")
+        if c["used"] and params.get("force") != "1":
+            raise ApiError(409, f"Auf „{c['name']}“ sind Runden gespeichert. Löschen nur mit ausdrücklicher Bestätigung.")
         conn.execute("DELETE FROM courses WHERE id=%s", (c["id"],))
-    return {"deleted": c["id"], "name": c["name"], "rounds": c["rounds"]}
+    return {"deleted": c["id"], "name": c["name"]}
 
 
 # --- Ordner -----------------------------------------------------------------

@@ -13,7 +13,7 @@ MIN_STROKES, MAX_STROKES = 1, 7
 VISIBLE = "player_id IN (SELECT visible_players(%s))"
 # EDITABLE (3): eigene Runden und solche, die ich für jemanden erfasst habe, für den ich noch erfassen darf
 EDITABLE = "(player_id IN (SELECT my_players(%s)) OR (created_by = %s AND player_id IN (SELECT enterable_players(%s))))"
-# TOUR_VISIBLE (2): Turniere sieht, wer sie angelegt hat oder selbst teilnimmt
+# TOUR_VISIBLE (2): Turniere sieht, wer sie angelegt hat oder selbst teilnimmt; für die Runden darin gilt trotzdem VISIBLE
 TOUR_VISIBLE = ("(t.created_by = %s OR EXISTS (SELECT 1 FROM tournament_players vp WHERE vp.tournament_id = t.id "
                 "AND vp.player_id IN (SELECT my_players(%s))))")
 
@@ -81,32 +81,26 @@ def get_round(_, rid):
     Platzrekord der Rundenart und Mitspieler (gleiche Anlage, gleicher Tag, gleiches Turnier/gleiche Runde)."""
     r = q(f"""SELECT x.*, {EDITABLE} AS can_edit, t.name AS tournament
               FROM round_totals x LEFT JOIN (SELECT id AS tour_id, name, created_by AS tour_by FROM tournaments) t ON t.tour_id = x.tournament_id
-              WHERE x.id=%s AND ({VISIBLE} OR EXISTS (SELECT 1 FROM tournaments t WHERE t.id = x.tournament_id AND {TOUR_VISIBLE}))""",
-          (*me(3), int(rid), *me(1), *me(2)), one=True)
+              WHERE x.id=%s AND {VISIBLE}""", (*me(3), int(rid), *me(1)), one=True)
     if not r:
         raise ApiError(404, "Runde nicht gefunden")
     names = {h["hole"]: h["name"] for h in q("SELECT hole, name FROM course_holes WHERE course_id=%s", (r["course_id"],))}
     r["hole_names"] = [names.get(i + 1) for i in range(r["holes"])]
-    # Vergleiche nur mit Runden, die ich sehen darf (die gezeigte Runde selbst gehört immer dazu)
-    vis, vis_args = f"(id = %s OR {VISIBLE})", (r["id"], *me(1))
     same = (r["player_id"], r["course_id"], r["kind"])
     r["own"] = q("""SELECT count(*) AS rounds,
                            count(*) FILTER (WHERE total < %s) + 1 AS place,
                            min(total) AS best, round(avg(total), 1) AS average
-                    FROM round_totals WHERE player_id=%s AND course_id=%s AND kind=%s AND """ + vis,
-                 (r["total"], *same, *vis_args), one=True)
+                    FROM round_totals WHERE player_id=%s AND course_id=%s AND kind=%s""", (r["total"], *same), one=True)
     r["own_holes"] = [x["avg"] for x in q("""SELECT hole, round(avg(strokes), 2) AS avg FROM hole_results
-                                              WHERE player_id=%s AND course_id=%s AND kind=%s AND """ + vis.replace("id = %s OR", "round_id = %s OR", 1)
-                                             + " GROUP BY hole ORDER BY hole", (*same, *vis_args))]
-    r["record"] = q("""SELECT min(total) AS total, count(*) AS rounds FROM round_totals WHERE course_id=%s AND kind=%s AND """ + vis,
-                    (r["course_id"], r["kind"], *vis_args), one=True)
+                                              WHERE player_id=%s AND course_id=%s AND kind=%s GROUP BY hole ORDER BY hole""", same)]
+    r["record"] = q(f"SELECT min(total) AS total, count(*) AS rounds FROM round_totals WHERE course_id=%s AND kind=%s AND {VISIBLE}",
+                    (r["course_id"], r["kind"], *me(1)), one=True)
     # Mitspieler: je anderem Spieler die Runde mit der nächstgelegenen Nummer (zusammen gespeicherte Runden liegen nebeneinander)
-    same_tour = "OR tournament_id IS NOT NULL"         # Turnierrunden: das Turnier ist hier immer sichtbar
     r["mates"] = q(f"""SELECT * FROM (
                         SELECT DISTINCT ON (player_id) id, player, total, aces FROM round_totals
                         WHERE course_id=%s AND played_on=%s AND kind=%s AND player_id<>%s
                           AND tournament_id IS NOT DISTINCT FROM %s AND tournament_round IS NOT DISTINCT FROM %s
-                          AND ({VISIBLE} {same_tour})
+                          AND {VISIBLE}
                         ORDER BY player_id, abs(id - %s)) m ORDER BY total, player""",
                    (r["course_id"], r["played_on"], r["kind"], r["player_id"], r["tournament_id"], r["tournament_round"], *me(1), r["id"]))
     return r

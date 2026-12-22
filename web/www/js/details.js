@@ -1,8 +1,9 @@
 // Detailansichten und Dialoge für Anlagen und Spieler
-function recordsTable(recs, withCourse) {
-  return tbl([...(withCourse ? ['Anlage'] : []), 'Art', '#Schläge', 'Spieler', 'Datum', '#Asse', 'Bahnergebnisse'], recs.flatMap(r =>
-    r.holders.map((h, i) => `<tr class="rrow" data-rid="${h.id}">${withCourse ? `<td>${i ? '' : courseName(r.course, r.location)}</td>` : ''}<td>${i ? '' : kindTag(r.kind)}</td>
-      <td class="num rec">${i ? '' : `<b>${r.total}</b>`}</td><td>${esc(h.player)}</td><td>${fmtDate(h.played_on)}</td><td class="num">${h.aces}</td>
+// team: Rekorde einer Gruppe mit Anlage und Spieler; sonst eigene Bestwerte auf einer Anlage
+function recordsTable(recs, team) {
+  return tbl([...(team ? ['Anlage'] : []), 'Art', '#Schläge', ...(team ? ['Spieler'] : []), 'Datum', '#Asse', 'Bahnergebnisse'], recs.flatMap(r =>
+    r.holders.map(h => `<tr class="rrow" data-rid="${h.id}">${team ? `<td>${courseName(r.course, r.location)}</td>` : ''}<td>${kindTag(r.kind)}</td>
+      <td class="num rec"><b>${r.total}</b></td>${team ? `<td>${esc(h.player)}</td>` : ''}<td>${fmtDate(h.played_on)}</td><td class="num">${h.aces}</td>
       <td class="strokes">${strokeLine(h.strokes)}</td></tr>`)), 'Keine Runden im gewählten Zeitraum.');
 }
 function holeStatsHtml(holes) {
@@ -13,18 +14,19 @@ function holeStatsHtml(holes) {
     const avgs = c.holes.map(h => h.avg), lo = Math.min(...avgs), hi = Math.max(...avgs);
     const cls = h => lo === hi ? '' : h.avg === lo ? ' class="easy"' : h.avg === hi ? ' class="hard"' : '';
     const row = (label, f) => `<tr><td>${label}</td>` + c.holes.map(h => `<td${cls(h)}>${f(h)}</td>`).join('') + '</tr>';
-    return (many ? `<h3>${esc(c.name)}</h3>` : '') + `<p class="muted" style="margin:0 0 6px">${c.holes[0].plays} Runden</p><div class="scroll"><table class="holes-t">` +
+    return (many ? `<h3>${esc(c.name)}</h3>` : '') + `<p class="muted" style="margin:0 0 6px">${nRounds(c.holes[0].plays)}</p><div class="scroll"><table class="holes-t">` +
       `<tr><th>Bahn</th>${c.holes.map(h => `<th${cls(h)}${h.hole_name ? ` title="${esc(h.hole_name)}"` : ''}>${h.hole}${h.hole_name ? `<span class="hn">${esc(h.hole_name)}</span>` : ''}</th>`).join('')}</tr>` +
       row('Schnitt', h => `<b>${num(h.avg, 2)}</b>`) + row('Beste', h => h.best) + row('Schlechteste', h => h.worst) +
       row('Asse', h => h.aces) + row('Ass-Quote', h => num(h.ace_rate, 0) + ' %') + '</table></div>';
   }).join('') || '<p class="empty">Keine Daten im gewählten Zeitraum.</p>';
 }
-const recentTable = (rs, col, n = 10) => tbl(['Datum', ...(col === 'both' ? ['Spieler', 'Anlage'] : [col === 'player' ? 'Spieler' : 'Anlage']), '#Gesamt', '#Asse', 'Bahnergebnisse'], rs.slice(0, n).map(r =>
+// cols: 'course' (eine Person), 'both' (Gruppe) oder 'none' (eigene Runden auf einer Anlage)
+const recentTable = (rs, cols, n = 10) => tbl(['Datum', ...({ both: ['Spieler', 'Anlage'], course: ['Anlage'], none: [] })[cols], '#Gesamt', '#Asse', 'Bahnergebnisse'], rs.slice(0, n).map(r =>
   `<tr class="rrow" data-rid="${r.id}"><td style="white-space:nowrap">${fmtDate(r.played_on)}<span class="kind ${r.kind}">${KIND_LABEL[r.kind]}</span></td>
-   ${col === 'course' ? '' : `<td>${esc(r.player)}</td>`}${col === 'player' ? '' : `<td>${courseName(r.course, r.location)}</td>`}<td class="num"><b>${r.total}</b></td><td class="num">${r.aces}</td>
+   ${cols === 'both' ? `<td>${esc(r.player)}</td>` : ''}${cols === 'none' ? '' : `<td>${courseName(r.course, r.location)}</td>`}<td class="num"><b>${r.total}</b></td><td class="num">${r.aces}</td>
    <td class="strokes">${strokeLine(r.strokes)}</td></tr>`), 'Keine Runden im gewählten Zeitraum.');
-function detailQuery(key, id) {   // alle Filter oben gelten; Anlage, Spieler oder Gruppe ist genau dieser Eintrag
-  const p = filterQuery({}); p.set(key, id); return p.toString();
+function detailQuery(key, id) {   // alle Filter oben gelten; key 'course': meine Runden auf dieser Anlage, 'player' oder 'team': diese Person oder Gruppe
+  const p = filterQuery(key === 'course' ? undefined : {}); p.set(key, id); return p.toString();
 }
 // aktive Filter als Hinweis; key = der Filter, den die Detailansicht selbst festlegt
 const periodNote = key => {
@@ -43,25 +45,23 @@ async function showCourse(id, quiet) {
   if (seq !== courseSeq || courseSel !== id) return;
   const s = st.courses[0] || {}, f = folders.find(x => x.id === c.folder_id);
   const rec = k => st.course_records.find(r => r.kind === k);
-  const alone = allPlayers.length < 2, recLabel = alone ? 'Bestes Ergebnis ' : 'Rekord ';
-  const recTile = k => rec(k) ? [rl(rec(k).holders[0]?.id, rec(k).total), recLabel + KIND_LABEL[k], rec(k).holders.map(h => rl(h.id, esc(h.player))).join(', ')] : ['–', recLabel + KIND_LABEL[k], ''];
+  const recTile = k => [rec(k) ? rl(rec(k).holders[0]?.id, rec(k).total) : '–', 'Bestes ' + KIND_LABEL[k], rec(k) ? fmtDate(rec(k).played_on) : ''];
   $('courseView').innerHTML = `<h2>${esc(c.name)}</h2>
-    <div class="meta">${[c.location && esc(c.location), f && 'Ordner ' + esc(f.name), c.holes + ' Bahnen', !alone && 'mit allen Ergebnissen, die du sehen darfst'].filter(Boolean).join(' · ')}${periodNote('course')}</div>
+    <div class="meta">${[c.location && esc(c.location), f && 'Ordner ' + esc(f.name), c.holes + ' Bahnen', 'nur deine Ergebnisse'].filter(Boolean).join(' · ')}${periodNote('course')}</div>
     <div class="tour-actions">
+      <button type="button" class="need-member" data-play="${c.id}">Runde erfassen</button>
       ${c.can_edit ? '<button type="button" class="ghost" data-cact="edit">Bearbeiten</button><button type="button" class="ghost" data-cact="delete">Löschen</button>' : ''}
       <button type="button" class="ghost" data-cact="close">Schließen</button>
     </div>` +
-    tilesHtml([[num(s.rounds || 0), 'Runden', s.players ? `${s.players} Spieler` : ''], recTile('training'), recTile('turnier'),
-      [s.rounds_tr ? num(s.average_tr, 1) : '–', 'Schnitt Training', s.rounds_tr ? `${s.rounds_tr} Runden` : ''],
-      [s.rounds_tu ? num(s.average_tu, 1) : '–', 'Schnitt Turnier', s.rounds_tu ? `${s.rounds_tu} Runden` : ''],
+    tilesHtml([[num(s.rounds || 0), 'Runden', ''], recTile('training'), recTile('turnier'),
+      [s.rounds_tr ? num(s.average_tr, 1) : '–', 'Schnitt Training', s.rounds_tr ? nRounds(s.rounds_tr) : ''],
+      [s.rounds_tu ? num(s.average_tu, 1) : '–', 'Schnitt Turnier', s.rounds_tu ? nRounds(s.rounds_tu) : ''],
       [num(s.avg_hole, 2), 'Schnitt je Bahn', ''], [num(s.aces || 0), 'Asse', s.rounds ? 'Ass-Quote ' + pct(s.ace_rate) : '']]) +
     `<div class="vchart" id="cvChart" style="margin-top:16px"></div>
      <div class="vchart" id="cvRounds" style="margin-top:10px"></div>
-     <h3>${alone ? 'Bestes Ergebnis' : 'Platzrekorde'}</h3><div class="scroll">${recordsTable(st.course_records, false)}</div>
-     <h3>Ergebnisse je Spieler</h3><div class="scroll">${tbl(['Spieler', '#Runden', '#Beste', '#Schnitt', '#Schlechteste', '#Asse', 'Zuletzt'], st.player_course.map(x =>
-       `<tr><td>${esc(x.player)}</td><td class="num">${x.rounds}</td><td class="num"><b>${rl(x.best_id, x.best)}</b></td><td class="num">${num(x.average, 1)}</td><td class="num">${rl(x.worst_id, x.worst)}</td><td class="num">${x.aces}</td><td>${fmtDate(x.last)}</td></tr>`))}</div>
+     <h3>Beste Runden</h3><div class="scroll">${recordsTable(st.course_records, false)}</div>
      <h3>Bahnstatistik</h3><div class="legend"><span><i class="easy"></i>Leichteste Bahn (niedrigster Schnitt)</span><span><i class="hard"></i>Schwerste Bahn</span></div>${holeStatsHtml(st.holes)}
-     <h3>Letzte Runden</h3><div class="scroll">${recentTable(rs, 'player')}</div>`;
+     <h3>Letzte Runden</h3><div class="scroll">${recentTable(rs, 'none')}</div>`;
   $('courseView').classList.remove('hidden');
   roundChart($('cvChart'), rs, 'course');
   if (st.timeline.length) mountChart($('cvRounds'), roundsChartSpec(st, { sub: `je ${GROUP_LABEL[st.group]}`, height: 170 }));
@@ -75,12 +75,13 @@ $('courseView').addEventListener('click', e => {
   if (b.dataset.cact === 'delete') openDeleteCourse(courseSel);
 });
 
+// Statistik einer Person aus meiner Gruppe oder mit Freigabe; ersetzt solange die Gruppenansicht
 async function showPlayer(id, quiet) {
   const p = allPlayers.find(x => x.id === id); if (!p) return closePlayer();
-  playerSel = id; renderPlayerTable();
+  playerSel = id; showFilters(); $('groupView').classList.add('hidden');
   const seq = ++playerSeq, qs = detailQuery('player', id);
   let st, rs;
-  try { [st, rs] = await Promise.all([api('stats?' + qs), api('rounds?' + qs)]); } catch (e) { return msg(e.message, false, 'playerMsg'); }
+  try { [st, rs] = await Promise.all([api('stats?' + qs), api('rounds?' + qs)]); } catch (e) { return msg(e.message, false, 'shareMsg'); }
   if (seq !== playerSeq || playerSel !== id) return;
   const s = st.players[0] || {};
   const best = {};   // beste Bahn(en) je Anlage, bei Gleichstand alle
@@ -88,29 +89,30 @@ async function showPlayer(id, quiet) {
   $('playerView').innerHTML = `<h2>${esc(p.name)}</h2>
     <div class="meta">${[p.access === 'own' && 'Das bist du', p.access === 'shared' && 'Mit dir geteilt', p.groups && 'Gruppe ' + p.groups.map(esc).join(', '), p.tournaments && `${p.tournaments} Turniere`].filter(Boolean).join(' · ')}${periodNote('player')}</div>
     <div class="tour-actions">
-      <button type="button" class="ghost" data-pact="close">Schließen</button>
+      <button type="button" class="ghost" data-pact="close">${groupSel ? 'Zurück zur Gruppe' : 'Schließen'}</button>
     </div>` +
     tilesHtml([[num(s.rounds || 0), 'Runden', s.holes ? `${num(s.holes)} Bahnen` : ''], [num(s.avg_hole, 2), 'Schnitt je Bahn', ''],
-      [s.rounds_tr ? num(s.avg_hole_tr, 2) : '–', 'Training Ø/Bahn', s.rounds_tr ? `${s.rounds_tr} Runden` : ''],
-      [s.rounds_tu ? num(s.avg_hole_tu, 2) : '–', 'Turnier Ø/Bahn', s.rounds_tu ? `${s.rounds_tu} Runden` : ''],
+      [s.rounds_tr ? num(s.avg_hole_tr, 2) : '–', 'Training Ø/Bahn', s.rounds_tr ? nRounds(s.rounds_tr) : ''],
+      [s.rounds_tu ? num(s.avg_hole_tu, 2) : '–', 'Turnier Ø/Bahn', s.rounds_tu ? nRounds(s.rounds_tu) : ''],
       [num(s.aces || 0), 'Asse', s.rounds ? 'Ass-Quote ' + pct(s.ace_rate) : ''], [s.max_aces_round ?? '–', 'Max. Asse je Runde', '']]) +
     `<div class="vchart" id="pvChart" style="margin-top:16px"></div>
      <div class="vchart" id="pvRounds" style="margin-top:10px"></div>
      <h3>Ergebnisse je Anlage</h3><div class="scroll">${tbl(['Anlage', '#Runden', '#Beste', '#Schnitt', '#Schlechteste', '#Asse', 'Zuletzt'], st.player_course.map(x =>
        `<tr><td>${courseName(x.course, x.location)}</td><td class="num">${x.rounds}</td><td class="num"><b>${rl(x.best_id, x.best)}</b></td><td class="num">${num(x.average, 1)}</td><td class="num">${rl(x.worst_id, x.worst)}</td><td class="num">${x.aces}</td><td>${fmtDate(x.last)}</td></tr>`))}</div>
-     <div class="grid2">
-       <div><h3>Beste Bahn je Anlage</h3><div class="scroll">${tbl(['Anlage', 'Bahn', '#Schnitt', '#Asse', '#Gespielt'], Object.values(best).map(b =>
-         `<tr><td>${esc(b.course)}</td><td>${b.list.map(x => `<b>${x.hole}</b>${x.hole_name ? ' ' + esc(x.hole_name) : ''}`).join(', ')}</td><td class="num">${num(b.avg, 2)}</td><td class="num">${b.aces}</td><td class="num">${b.plays}</td></tr>`))}</div></div>
-       <div><h3>Meiste Asse in einer Runde</h3><div class="scroll">${tbl(['Anlage', '#Asse', '#Gesamt', 'Datum'], st.most_aces_rounds.map(r =>
-         `<tr class="rrow" data-rid="${r.id}"><td>${esc(r.course)}</td><td class="num"><b>${r.aces}</b></td><td class="num">${r.total}</td><td>${fmtDate(r.played_on)}</td></tr>`), 'Keine Asse im gewählten Zeitraum.')}</div></div>
-     </div>
+     <h3>Beste Bahn je Anlage</h3><div class="scroll">${tbl(['Anlage', 'Bahn', '#Schnitt', '#Asse', '#Gespielt'], Object.values(best).map(b =>
+         `<tr><td>${esc(b.course)}</td><td>${b.list.map(x => `<b>${x.hole}</b>${x.hole_name ? ' ' + esc(x.hole_name) : ''}`).join(', ')}</td><td class="num">${num(b.avg, 2)}</td><td class="num">${b.aces}</td><td class="num">${b.plays}</td></tr>`))}</div>
+     <h3>Meiste Asse in einer Runde</h3><div class="scroll">${tbl(['Anlage', '#Asse', '#Gesamt', 'Datum'], st.most_aces_rounds.map(r =>
+         `<tr class="rrow" data-rid="${r.id}"><td>${esc(r.course)}</td><td class="num"><b>${r.aces}</b></td><td class="num">${r.total}</td><td>${fmtDate(r.played_on)}</td></tr>`), 'Keine Asse im gewählten Zeitraum.')}</div>
      <h3>Letzte Runden</h3><div class="scroll">${recentTable(rs, 'course')}</div>`;
   $('playerView').classList.remove('hidden');
   roundChart($('pvChart'), rs, 'player');
   if (st.timeline.length) mountChart($('pvRounds'), roundsChartSpec(st, { sub: `je ${GROUP_LABEL[st.group]}`, height: 170 }));
   if (!quiet) $('playerView').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
-function closePlayer() { playerSel = null; $('playerView').classList.add('hidden'); renderPlayerTable(); }
+function closePlayer() {
+  playerSel = null; $('playerView').classList.add('hidden'); $('groupView').classList.toggle('hidden', !groupSel); showFilters();
+  if (groupSel) { redrawCharts(); $('groupView').scrollIntoView({ block: 'start' }); }
+}
 $('playerView').addEventListener('click', e => { if (e.target.closest('[data-pact="close"]')) closePlayer(); });
 
 $('openCourse').addEventListener('click', () => {
@@ -123,9 +125,8 @@ function openEditCourse(id) {
   $('courseMsg').textContent = '';
   $('editDlg').dataset.id = c.id;
   $('editName').value = c.name; $('editLocation').value = c.location || ''; $('editHoles').value = c.holes; $('editFolder').value = c.folder_id || '';
-  $('editHoles').disabled = c.rounds > 0;
-  $('editHint').textContent = c.rounds > 0
-    ? `Auf dieser Anlage sind ${c.rounds} Runde(n) gespeichert. Die Bahnzahl ist deshalb fest.` : '';
+  $('editHoles').disabled = c.used;
+  $('editHint').textContent = c.used ? 'Auf dieser Anlage sind Runden gespeichert. Die Bahnzahl ist deshalb fest.' : '';
   $('editNames').innerHTML = ''; nameInputs('editNames', c.holes, c.hole_names.map(n => n || ''));
   openDlg('editDlg', 'editName');
 }
@@ -135,17 +136,13 @@ function openDeleteCourse(id) {
   $('courseMsg').textContent = '';
   $('delDlg').dataset.id = c.id;
   $('delText').innerHTML = `Soll die Anlage <b>${esc(c.name)}</b>${c.location ? ' (' + esc(c.location) + ')' : ''} gelöscht werden?`;
-  $('delWarn').textContent = c.rounds ? `Auf dieser Anlage sind ${c.rounds} Runde(n) gespeichert. Sie werden ebenfalls gelöscht und gehen in allen Statistiken verloren. Das kann nicht rückgängig gemacht werden.` : '';
-  $('delWarn').classList.toggle('hidden', !c.rounds);
-  $('delCheckRow').classList.toggle('hidden', !c.rounds);
-  $('delCheck').checked = false; $('delBtn').disabled = c.rounds > 0;
-  openDlg('delDlg', c.rounds ? 'delCheck' : 'delBtn');
+  $('delWarn').textContent = c.used ? 'Alle Runden auf dieser Anlage werden ebenfalls gelöscht, auch die anderer Spieler. Das kann nicht rückgängig gemacht werden.' : '';
+  $('delWarn').classList.toggle('hidden', !c.used);
+  $('delCheckRow').classList.toggle('hidden', !c.used);
+  $('delCheck').checked = false; $('delBtn').disabled = c.used;
+  openDlg('delDlg', c.used ? 'delCheck' : 'delBtn');
 }
 $('courseSearch').addEventListener('input', renderCourseTable);
-$('playerTable').addEventListener('click', e => {
-  const r = e.target.closest('[data-pid]'); if (!r) return;
-  $('playerMsg').textContent = ''; showPlayer(+r.dataset.pid);
-});
 $('courseTable').addEventListener('click', e => {
   const g = e.target.closest('[data-fold]');
   if (g) {
@@ -163,11 +160,11 @@ $('delForm').addEventListener('submit', async e => {
   const c = courses.find(c => c.id == $('delDlg').dataset.id);
   if (!c) return $('delDlg').close();
   try {
-    const r = await api(`courses/${c.id}${c.rounds ? '?force=1' : ''}`, { method: 'DELETE' });
+    const r = await api(`courses/${c.id}${c.used ? '?force=1' : ''}`, { method: 'DELETE' });
     $('delDlg').close();
     setCourseSel(selCourses().filter(id => id !== c.id)); saveFilters();
     await loadCourses(); await loadData();
-    msg(`Anlage „${r.name}“ gelöscht${r.rounds ? ` (inkl. ${r.rounds} Runde(n))` : ''}.`, true, 'courseMsg');
+    msg(`Anlage „${r.name}“ gelöscht.`, true, 'courseMsg');
   } catch (err) { msg(err.message, false, 'delDlgMsg'); }
 });
 $('editHoles').addEventListener('input', () => nameInputs('editNames', Math.min(36, Math.max(0, +$('editHoles').value || 0))));

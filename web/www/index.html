@@ -40,7 +40,6 @@
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
   <symbol id="i-cup" viewBox="0 0 24 24"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4v1a4 4 0 0 0 4 4M16 6h4v1a4 4 0 0 1-4 4M12 14v4M8 20h8"/></symbol>
   <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M8 15l4-5 3 3 5-7"/></symbol>
-  <symbol id="i-user" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1-4 4-6 8-6s7 2 8 6"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M7 21V3l11 4-11 4M4 21h9"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19c0-3 2.5-5 6-5s6 2 6 5M16 5.5a3 3 0 0 1 0 5M18 14.5c2 .7 3 2.3 3 4.5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -64,9 +63,8 @@
     <button type="button" data-nav="rounds"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Runden</button>
     <button type="button" data-nav="tournaments"><svg class="ic" aria-hidden="true"><use href="#i-cup"/></svg>Turniere</button>
     <button type="button" data-nav="timeline"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Verlauf</button>
-    <button type="button" data-nav="players"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Spieler</button>
     <button type="button" data-nav="courses"><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Anlagen</button>
-    <button type="button" data-nav="sharing"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg>Gruppen</button>
+    <button type="button" data-nav="sharing"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg>Gruppen<span class="badge hidden" id="shareCount"></span></button>
   </nav>
   <nav class="need-admin" aria-label="Verwaltung">
     <button type="button" data-nav="users"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Benutzer<span class="badge hidden" id="regCount"></span></button>
@@ -135,21 +133,12 @@
     <section><h2>Letzte Runden<a href="#rounds" class="more">Alle Runden</a></h2><div class="scroll"><table id="ovRecent"></table></div></section>
   </div>
 
-  <!-- Spieler -->
-  <div class="tab" data-tab="players">
-    <div class="msg" id="playerMsg"></div>
-    <section id="playerView" class="hidden detail"></section>
-    <section><h2>Spieler <span class="muted" id="playerCount"></span></h2>
-      <p class="muted" style="margin:-4px 0 10px">Du, die Mitglieder deiner Gruppen und alle, die ihre Ergebnisse mit dir teilen. Anklicken zeigt die Statistik.</p>
-      <div class="scroll"><table id="playerTable" class="pick"></table></div></section>
-  </div>
-
   <!-- Anlagen -->
   <div class="tab" data-tab="courses">
-    <div class="toolbar"><div class="msg" id="courseMsg"></div><button class="ghost need-admin" id="openFolders">Ordner verwalten</button><button type="button" class="need-member" data-atlas="">Anlage hinzufügen</button></div>
+    <div class="toolbar"><div class="msg" id="courseMsg"></div><button class="ghost need-admin" id="openFolders">Ordner verwalten</button><button type="button" class="need-member" data-atlas="">Alle Anlagen durchsuchen</button></div>
     <section id="courseView" class="hidden detail"></section>
-    <section><h2>Anlagen <span class="muted" id="courseCount"></span></h2>
-      <p class="muted" style="margin:-4px 0 10px">Anlage anklicken, um Rekorde, Bahnstatistik und Ergebnisse zu sehen. Ordner lassen sich ein- und ausklappen.</p>
+    <section><h2>Meine Anlagen <span class="muted" id="courseCount"></span></h2>
+      <p class="muted" style="margin:-4px 0 10px">Anlage anklicken, um deine Bestwerte, Bahnstatistik und Runden zu sehen. Fehlt eine, findest du sie über „Alle Anlagen durchsuchen“.</p>
       <div class="search"><input type="search" id="courseSearch" placeholder="Anlage, Ort oder Ordner suchen" autocomplete="off" enterkeyhint="search"></div>
       <div class="scroll"><table id="courseTable" class="pick"></table></div></section>
   </div>
@@ -220,13 +209,15 @@
   <!-- Gruppen und Freigaben -->
   <div class="tab" data-tab="sharing">
     <div class="toolbar"><div class="msg" id="shareMsg"></div><button type="button" class="need-member" id="openGroup">Gruppe gründen</button></div>
+    <section id="inviteIn" class="hidden"><h2>Einladungen</h2><div id="inviteList" class="items"></div></section>
+    <section id="playerView" class="hidden detail"></section>
     <section id="groupView" class="hidden detail"></section>
     <section><h2>Meine Gruppen</h2>
-      <p class="lead">In einer Gruppe sehen alle Mitglieder die Ergebnisse der anderen und dürfen füreinander Runden eintragen.</p>
+      <p class="lead">In einer Gruppe sehen alle Mitglieder die Ergebnisse der anderen und dürfen füreinander Runden eintragen. Außerhalb bleibt alles getrennt.</p>
       <div id="groupList" class="items"></div></section>
     <section id="shareIn" class="hidden"><h2>Mit mir geteilt</h2><div id="receivedList" class="items"></div></section>
     <section class="need-member"><h2>Mit einzelnen Personen teilen</h2>
-      <p class="lead">Außerhalb deiner Gruppen sieht niemand deine Ergebnisse, bis du sie hier freigibst. Ausnahme: Wer mit dir an einem Turnier teilnimmt, sieht die Runden dieses Turniers.</p>
+      <p class="lead">Außerhalb deiner Gruppen sieht niemand deine Ergebnisse, auch nicht in gemeinsamen Turnieren. Hier kannst du sie einer einzelnen Person zeigen.</p>
       <div id="givenList" class="items"></div>
       <form id="shareForm" class="invite"><label>E-Mail-Adresse oder Benutzername<input id="shTo" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><button type="submit" class="ghost">Meine Ergebnisse teilen</button>
         <label class="check"><input type="checkbox" id="shEnter"><span>Darf auch Runden für mich eintragen</span></label></form></section>
@@ -250,9 +241,9 @@
   <div class="tab" data-tab="users">
     <div class="toolbar"><div class="msg" id="userMsg"></div><button type="button" id="openUser">Benutzer anlegen</button></div>
     <section id="regBox" class="hidden"><h2>Offene Registrierungen</h2><p class="lead">Wer sich ohne E-Mail-Adresse registriert, wartet auf deine Freischaltung. Alle anderen haben ihre Adresse noch nicht bestätigt.</p><div class="scroll"><table id="regTable"></table></div></section>
-    <section id="looseBox" class="hidden"><h2>Spieler ohne Konto</h2><p class="lead">Ihre Ergebnisse sind gespeichert, aber nur noch in gemeinsamen Turnieren zu sehen. Lege ein Konto an, dann gehören sie diesem Konto.</p><div class="scroll"><table id="looseTable"></table></div></section>
+    <section id="looseBox" class="hidden"><h2>Spieler ohne Konto</h2><p class="lead">Ihre Ergebnisse sind gespeichert, aber für niemanden zu sehen. Lege ein Konto an, dann gehören sie diesem Konto.</p><div class="scroll"><table id="looseTable"></table></div></section>
     <section><h2>Benutzer <span class="muted" id="userCount"></span></h2><div class="scroll"><table id="userTable"></table></div>
-      <p class="hint">Admins verwalten Benutzer, Anlagen und Einstellungen, sehen aber keine fremden Ergebnisse. Mitglieder erfassen Runden, legen Turniere an und bilden Gruppen. Gäste sehen nur, was ihnen freigegeben wurde.</p></section>
+      <p class="hint">Admins verwalten Benutzer, Anlagen und Einstellungen, sehen aber keine fremden Ergebnisse, auch nicht ihre Anzahl. Mitglieder erfassen Runden, legen Turniere an und bilden Gruppen. Gäste sehen nur, was ihnen freigegeben wurde.</p></section>
   </div>
 
   <!-- Einstellungen (Admin) -->
@@ -473,6 +464,16 @@
   </form>
 </dialog>
 
+<dialog id="inviteDlg">
+  <h2>Mitspieler einladen</h2>
+  <form id="inviteForm"><label>Name oder E-Mail-Adresse<input id="invQ" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="120"></label></form>
+  <div class="msg" id="inviteMsg"></div>
+  <div id="invHits" class="items"></div>
+  <div id="invOpen" class="items"></div>
+  <p class="hint">Mitglied wird erst, wer die Einladung annimmt. Ab dann seht ihr gegenseitig eure Ergebnisse. Alternativ gibst du den Einladungslink weiter, etwa an jemanden ohne E-Mail-Adresse.</p>
+  <div class="actions"><button type="button" class="del" data-gact="renew">Link erneuern</button><button type="button" class="ghost" data-gact="copy">Einladungslink kopieren</button><button type="button" data-close>Fertig</button></div>
+</dialog>
+
 <dialog id="joinDlg">
   <form id="joinForm">
     <h2>Gruppe beitreten</h2>
@@ -504,7 +505,7 @@
     <h2>Benutzer löschen</h2>
     <p id="userDelText"></p>
     <label class="check"><input type="radio" name="udel" value="delete" checked><span>Ergebnisse mit löschen</span></label>
-    <label class="check"><input type="radio" name="udel" value="keep"><span>Ergebnisse behalten<small>Sie bleiben in Turnieren sichtbar und lassen sich später einem anderen Konto übergeben.</small></span></label>
+    <label class="check"><input type="radio" name="udel" value="keep"><span>Ergebnisse behalten<small>Niemand sieht sie, bis du sie unter „Spieler ohne Konto“ einem anderen Konto übergibst.</small></span></label>
     <div class="msg" id="userDelMsg"></div>
     <div class="actions"><button type="button" class="ghost" data-close>Abbrechen</button><button type="submit" class="danger-solid">Benutzer löschen</button></div>
   </form>

@@ -81,7 +81,13 @@ function openLink() {
   return true;
 }
 
+const LOCAL_KEYS = ['minigolfEntry', 'minigolfFilter', 'minigolfFolds'];
+const forgetLocal = () => LOCAL_KEYS.forEach(k => localStorage.removeItem(k));
 async function enter(user) {
+  // anderes Konto auf demselben Gerät (z. B. nach abgelaufener Sitzung): nichts vom vorherigen übernehmen
+  const last = localStorage.getItem('minigolfUser');
+  localStorage.setItem('minigolfUser', user.id);
+  if (last && last !== String(user.id)) { forgetLocal(); return location.reload(); }
   me = user;
   $('auth').classList.add('hidden');
   applyUser();
@@ -92,7 +98,7 @@ async function enter(user) {
   if (me.player_id && !entry.players.length && enterable().some(p => p.id === me.player_id)) entry.players.push(me.player_id);
   renderEntry();
   await loadData();
-  if (isAdmin()) countRegistrations();
+  loadSharing(); if (isAdmin()) countRegistrations();
   if (pendingJoin) offerJoin();
 }
 function applyUser() {
@@ -106,6 +112,6 @@ function applyUser() {
 }
 $('logout').addEventListener('click', async () => {
   try { await post('logout'); } catch {}
-  for (const k of ['minigolfEntry', 'minigolfFilter', 'minigolfFolds']) localStorage.removeItem(k);
+  forgetLocal();
   location.hash = ''; location.reload();
 });

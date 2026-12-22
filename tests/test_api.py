@@ -13,6 +13,8 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
+from urllib.parse import quote
 
 URL = os.environ["MINIGOLF_TEST_URL"]
 ADMIN, PASSWORD = os.environ["MINIGOLF_TEST_ADMIN"], os.environ["MINIGOLF_TEST_PASSWORD"]
@@ -71,7 +73,8 @@ def new_user(name, password="geheim-123"):
 
 def new_name_user(name, password="geheim-123", **extra):
     """Konto ohne E-Mail-Adresse, vom Admin angelegt."""
-    c, username = Client(), f"{name.lower()}-{RUN}"
+    c, username = Client(), f"{re.sub('[^a-z]', '', name.lower())[:12]}{len(_seen)}-{RUN}"
+    _seen.add(username)
     admin("POST", "users", {"username": username, "password": password, "name": name, "role": "member", **extra})
     c.user = c("POST", "login", {"email": username, "password": password})
     c.username, c.pid = username, c.user["player_id"]
@@ -199,6 +202,7 @@ class ApiTest(unittest.TestCase):
         rh, ri = self.play(hal, [hal.pid], [3, 3, 3])[0], self.play(ida, [ida.pid], [2, 3, 3])[0]
         gid = hal("POST", "groups", {"name": "Montagsrunde"})["id"]
         hal("POST", f"groups/{gid}/invite", {"email": ida.email})
+        hal("POST", f"groups/{gid}/invite", {"email": hal.email}, 409)
         code = mail_token(ida.email, "join")
         self.assertEqual(ida("GET", f"groups/preview?code={code}")["name"], "Montagsrunde")
         self.assertEqual(ids(ida("GET", "rounds")), {ri})                                 # eingeladen, noch nicht beigetreten
@@ -210,6 +214,8 @@ class ApiTest(unittest.TestCase):
             self.assertEqual((st["summary"]["rounds"], {p["player_id"] for p in st["players"]}), (2, {hal.pid, ida.pid}))
             self.assertEqual({p["id"]: (p["access"], p["can_enter"]) for p in c("GET", "players")},
                              {c.pid: ("own", True), (ida if c is hal else hal).pid: ("group", True)})
+        ida("POST", f"groups/{gid}/invite", {"email": jo.email}, 403)                      # einladen und den Link sehen kann nur die Leitung
+        self.assertEqual([(g["invite_code"], g["invites"]) for g in ida("GET", "sharing")["groups"]], [(None, [])])
         self.assertEqual(jo("GET", f"rounds?team={gid}"), [])
         self.assertEqual(jo("GET", "rounds"), [])
         both = self.play(ida, [ida.pid, hal.pid], [1, 1, 1])                                # Ida trägt für beide ein
@@ -226,6 +232,96 @@ class ApiTest(unittest.TestCase):
         self.play(ida, [hal.pid], [1, 1, 1], 403)
         hal("POST", f"groups/{gid}/code")
         ida("POST", "groups/join", {"code": code}, 404)                                  # alter Link ungültig
+
+    def test_group_invitation(self):
+        """Vorhandene Spieler einladen: Namen suchen, zustimmen lassen; vorher sieht niemand etwas."""
+        una, vic, twin, wim = (new_name_user(n) for n in ("Una", f"Viktor Groß{RUN}", f"Viktor Groß{RUN}", "Wim"))
+        rv = self.play(vic, [vic.pid], [1, 2, 3])[0]
+        gid = una("POST", "groups", {"name": f"Damen {RUN}"})["id"]
+        find = lambda text: una("GET", f"groups/{gid}/candidates?q={quote(text)}")
+        self.assertEqual((find("v"), find(f"xyz{RUN}"), find("%")), ([], [], []))
+        hits = find(f"vik gross{RUN}")
+        self.assertEqual({h["user_id"] for h in hits}, {vic.user["id"], twin.user["id"]})
+        self.assertEqual({h["hint"] for h in hits}, {vic.username, twin.username})             # gleiche Namen unterscheidbar
+        self.assertEqual({k for h in hits for k in h}, {"user_id", "name", "hint"})
+        vic("GET", f"groups/{gid}/candidates?q=una", None, 404)
+        vic("POST", f"groups/{gid}/invite", {"user_id": wim.user["id"]}, 404)
+        una("POST", f"groups/{gid}/invite", {"user_id": 10 ** 8}, 404)
+        una("POST", f"groups/{gid}/invite", {"user_id": una.user["id"]}, 409)
+        for c in (vic, twin, wim):
+            una("POST", f"groups/{gid}/invite", {"user_id": c.user["id"]})
+        self.assertEqual(find("viktor"), [])                                             # schon eingeladen
+        self.assertEqual(una("GET", f"rounds?team={gid}"), [])
+        invite = {c: c("GET", "sharing")["invited"][0] for c in (vic, twin, wim)}
+        self.assertEqual((invite[vic]["name"], invite[vic]["from"]), (f"Damen {RUN}", "Una"))
+        self.ben("POST", f"groups/invites/{invite[vic]['id']}/accept", None, 404)
+        self.ben("DELETE", f"groups/invites/{invite[vic]['id']}", None, 404)
+        self.assertEqual(vic("POST", f"groups/invites/{invite[vic]['id']}/accept")["id"], gid)
+        twin("DELETE", f"groups/invites/{invite[twin]['id']}")                            # abgelehnt
+        una("DELETE", f"groups/invites/{invite[wim]['id']}")                              # zurückgezogen
+        wim("POST", f"groups/invites/{invite[wim]['id']}/accept", None, 404)
+        self.assertEqual(ids(una("GET", f"rounds?team={gid}")), {rv})
+        g = una("GET", "sharing")["groups"][0]
+        self.assertEqual(({m["name"] for m in g["members"]}, g["invites"]), ({"Una", f"Viktor Groß{RUN}"}, []))
+        for c in (twin, wim):
+            self.assertEqual((c("GET", "sharing")["groups"], c("GET", "sharing")["invited"]), ([], []))
+        # An eine E-Mail-Adresse: Wer dort ein Konto hat, findet die Einladung auch in der App
+        una("POST", f"groups/{gid}/invite", {"email": self.cem.email})
+        self.assertEqual(una("GET", "sharing")["groups"][0]["invites"][0]["to"], self.cem.email)
+        self.cem("POST", "groups/join", {"code": mail_token(self.cem.email, "join")})
+        self.assertEqual((una("GET", "sharing")["groups"][0]["invites"], self.cem("GET", "sharing")["invited"]), ([], []))
+
+    def test_nothing_leaks(self):
+        """Wer nicht in derselben Gruppe ist, findet in keiner Antwort der API eine Spur einer anderen Person,
+        auch nicht nach dem Austritt, als Mitspieler im selben Turnier oder als Admin."""
+        secret = f"Geheimnis{RUN}"
+        xena, yuri, zoe = new_name_user(secret), new_name_user("Yuri"), new_name_user("Zoe")
+        gid = group_of(xena, yuri)
+        hit = xena("GET", "atlas?q=borkum")["hits"]
+        course = xena("POST", "atlas", {"key": hit[0]["key"]})["id"] if hit else self.course          # diese Anlage nutzt nur Xena
+        holes = 18 if hit else 3
+        rid = self.play(xena, [xena.pid], [2] * holes, course_id=course, note=secret)[0]
+        tid = xena("POST", "tournaments", {"name": "Offener Cup", "course_id": self.course, "played_on": "2026-06-01", "round_count": 1,
+                                           "player_ids": [xena.pid, yuri.pid]})["id"]
+        tour = dict(tournament_id=tid, tournament_round=1, played_on="2026-06-01")
+        rx, ry = self.play(xena, [xena.pid], [1, 1, 1], **tour)[0], self.play(yuri, [yuri.pid], [2, 2, 2], **tour)[0]
+        self.assertIn(secret, json.dumps(yuri("GET", f"tournaments/{tid}")))                  # in der Gruppe sichtbar
+        yuri("DELETE", f"groups/{gid}/members/{yuri.user['id']}")
+
+        paths = ["config", "manifest", "me", "sharing", "players", "atlas?q=borkum", "courses", "folders", "rounds", "stats", "tournaments",
+                 *(f"{p}?{f}" for p in ("rounds", "stats") for f in (f"player={xena.pid}", f"team={gid}", f"course={course}", "kind=turnier"))]
+        for c in (yuri, zoe, admin):
+            for path in paths:
+                self.assertNotIn(secret, json.dumps(c("GET", path)), path)
+            for r in (rid, rx):
+                c("GET", f"rounds/{r}", None, 404)
+            self.assertEqual(c("GET", f"groups/preview?code={gid}", None, 404)["error"][:6], "Dieser")
+            c("GET", f"groups/{gid}/candidates?q=ge", None, 404)
+        for c in (yuri, zoe):
+            self.assertNotIn(course if hit else 0, ids(c("GET", "courses")))
+            self.assertFalse([h for h in c("GET", "atlas?q=borkum")["hits"] if h["course_id"]])
+        for c in (zoe, admin):
+            c("GET", f"tournaments/{tid}", None, 404)
+        used = next(x for x in admin("GET", "courses") if x["id"] == self.course)
+        self.assertEqual((used["rounds"], used["used"]), (0, True))                         # keine fremden Rundenzahlen
+        self.assertNotIn("used", yuri("GET", "courses")[0])
+        self.assertFalse([u for u in admin("GET", "users") if "rounds" in u])
+
+        # Turnier: eigener Platz im ganzen Feld, vom anderen Teilnehmer nur, dass es ihn gibt
+        t = yuri("GET", f"tournaments/{tid}")
+        self.assertEqual([(x["player"], x["place"]) for x in t["standings"]], [("Yuri", 2)])
+        self.assertEqual((t["hidden"], t["ranked"], t["player_ids"], t["done"], t["entered"], t["required"]), (1, 2, [yuri.pid], [f"{yuri.pid}:1"], 1, 1))
+        self.assertEqual((next(x for x in yuri("GET", "tournaments") if x["id"] == tid)["leader"]), None)
+        self.assertEqual((yuri("GET", f"rounds/{ry}")["mates"], yuri("GET", f"rounds/{ry}")["record"]["total"]), ([], 6))
+        # Bearbeiten durch Xena lässt den unsichtbaren Teilnehmer samt Ergebnis bestehen
+        xena("PUT", f"tournaments/{tid}", {"name": "Neuer Name", "course_id": self.course, "played_on": "2026-06-01", "round_count": 1, "player_ids": [xena.pid]})
+        self.assertEqual(len(yuri("GET", f"tournaments/{tid}")["standings"]), 1)
+
+        # Jede lesende Route der API ist oben oder in einem eigenen Test berücksichtigt
+        routes = set(re.findall(r'"GET", r"([^"]+)"', (Path(__file__).parent.parent / "api/app.py").read_text(encoding="utf-8")))
+        self.assertEqual(routes, {"config", "manifest", "me", "sharing", "players", "atlas", "courses", "folders", "rounds", "stats", "tournaments",
+                                  r"rounds/(\d+)", r"tournaments/(\d+)", "groups/preview", r"groups/(\d+)/candidates",
+                                  "players/unlinked", "users", "registrations", "settings", "mail/log", "mail/inbox"})
 
     def test_account_without_email(self):
         """Selbst registriert (wartet auf Freischaltung) oder vom Admin angelegt; Anmeldung mit Benutzername."""
@@ -293,8 +389,8 @@ class ApiTest(unittest.TestCase):
         play(lea, [kim.pid], [1, 2, 2], 2)                                              # auch Lea trägt für Kim ein
         gid = lea("GET", "sharing")["groups"][0]["id"]
         lea("DELETE", f"groups/{gid}/members/{lea.user['id']}")
-        self.assertEqual(lea("GET", f"rounds/{rk[0]}")["player"], "Kim")                   # Turnierrunde für Teilnehmer sichtbar …
-        self.assertEqual(ids(lea("GET", "rounds")), {rk[1]})                             # … aber nicht in der eigenen Statistik
+        lea("GET", f"rounds/{rk[0]}", None, 404)                                         # ohne gemeinsame Gruppe auch im Turnier getrennt
+        self.assertEqual(ids(lea("GET", "rounds")), {rk[1]})
         play(lea, [kim.pid], [1, 2, 2], 2, 403)
         kim("DELETE", f"tournaments/{tid}")
         self.assertEqual(len(kim("GET", "rounds")), 2)
@@ -351,7 +447,9 @@ class ApiTest(unittest.TestCase):
         c = self.anna("POST", "atlas", {"key": key})
         self.assertEqual((c["name"], c["location"], c["holes"]), ("Kerpen", "Jahnplatz 1 a, 50171 Kerpen", 18))
         self.assertEqual(self.ben("POST", "atlas", {"key": key})["id"], c["id"])            # keine Doppelten
-        self.assertEqual(self.ben("GET", "atlas?q=jahnplatz")["hits"][0]["course_id"], c["id"])
+        self.assertEqual([x("GET", "atlas?q=jahnplatz")["hits"][0]["course_id"] for x in (self.anna, self.ben, self.cem)], [c["id"], c["id"], None])
+        self.assertEqual([c["id"] in ids(x("GET", "courses")) for x in (self.anna, self.ben, self.cem)], [True, True, False])
+        self.anna("PUT", f"courses/{c['id']}", {"name": "X", "holes": 9}, 403)              # gemeinsam genutzt, ändern kann nur ein Admin
         admin("PUT", "settings", {"members_add_courses": True})
         admin("DELETE", f"courses/{c['id']}")
 

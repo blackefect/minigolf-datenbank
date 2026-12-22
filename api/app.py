@@ -61,7 +61,10 @@ ROUTES = [(m, re.compile("/api/" + p), fn, role) for m, p, fn, role in [
     ("PUT", r"groups/(\d+)", sharing.update_group, "member"),
     ("DELETE", r"groups/(\d+)", sharing.delete_group, "member"),
     ("POST", r"groups/(\d+)/code", sharing.renew_code, "member"),
+    ("GET", r"groups/(\d+)/candidates", sharing.find_candidates, "member"),
     ("POST", r"groups/(\d+)/invite", sharing.invite_to_group, "member"),
+    ("POST", r"groups/invites/(\d+)/accept", sharing.accept_invite, "guest"),
+    ("DELETE", r"groups/invites/(\d+)", sharing.delete_invite, "guest"),
     ("DELETE", r"groups/(\d+)/members/(\d+)", sharing.remove_member, "guest"),
 
     ("GET", r"players", players.list_players, "guest"),

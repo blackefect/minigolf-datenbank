@@ -8,7 +8,7 @@ import psycopg
 
 import linkimport
 from core import ApiError, db, opt_int, q, uid
-from courses import DUPLICATE
+from courses import DUPLICATE, listed
 from ocr import norm
 
 SOURCE = "https://www.minigolfsport.de/anlagenfinder.php"
@@ -91,13 +91,14 @@ def _address(e):
 def search(params):
     """Anlagen, in denen alle Suchwörter vorkommen (PLZ, Ort, Straße, System)."""
     words = _words(str(params.get("q") or "")[:100])
-    stand = q("SELECT max(fetched) AS fetched FROM atlas", one=True)["fetched"]
-    out = {"source": SOURCE, "fetched": stand, "loading": stand is None, "total": 0, "hits": []}
-    if words and stand:
+    stand = q("SELECT max(fetched) AS fetched, count(*) AS n FROM atlas", one=True)
+    out = {"source": SOURCE, "fetched": stand["fetched"], "loading": not stand["n"], "size": stand["n"], "total": 0, "hits": []}
+    if words and stand["n"]:
+        mine, args = listed()
         cond = " AND ".join(["a.search LIKE %s"] * len(words))
-        rows = q(f"""SELECT a.*, c.id AS course_id, count(*) OVER () AS total FROM atlas a LEFT JOIN courses c ON c.atlas_key = a.key
+        rows = q(f"""SELECT a.*, c.id AS course_id, count(*) OVER () AS total FROM atlas a LEFT JOIN courses c ON c.atlas_key = a.key AND {mine}
                      WHERE {cond} ORDER BY a.search LIKE %s DESC, a.town, a.street, a.system LIMIT %s""",
-                 [*(f"%{w}%" for w in words), f"% {words[0]}%", HITS])
+                 [*args, *(f"%{w}%" for w in words), f"% {words[0]}%", HITS])
         out["total"] = rows[0]["total"] if rows else 0
         out["hits"] = [{"key": r["key"], "town": r["town"], "address": _address(r), "system": SYSTEMS[r["system"]][0], "approved": r["approved"],
                         "club": r["club"], "course_id": r["course_id"]} for r in rows]
@@ -105,7 +106,7 @@ def search(params):
 
 
 def add(body):
-    """Anlage in die gemeinsame Liste übernehmen; ist sie schon da, wird sie zurückgegeben."""
+    """Anlage auswählen. In der Datenbank entsteht sie erst jetzt, für alle dieselbe; ändern kann sie nur ein Admin."""
     holes = opt_int(body.get("holes"), "Die Bahnzahl") or 18
     if not 1 <= holes <= 36:
         raise ApiError(400, "Die Bahnzahl muss zwischen 1 und 36 liegen")
@@ -116,9 +117,11 @@ def add(body):
     name = f"{e['town']} ({short})" if e["several"] and short else e["town"]
     try:
         with db() as conn:
-            conn.execute("INSERT INTO courses(name, location, holes, atlas_key, created_by, folder_id) "
-                         "VALUES (%s,%s,%s,%s,%s, (SELECT id FROM folders WHERE lower(name) = lower(%s))) ON CONFLICT (atlas_key) DO NOTHING",
-                         (name[:80], _address(e)[:80], holes, e["key"], uid(), short))
-            return conn.execute("SELECT id, name, location, holes, folder_id FROM courses WHERE atlas_key=%s", (e["key"],)).fetchone()
+            conn.execute("INSERT INTO courses(name, location, holes, atlas_key, folder_id) "
+                         "VALUES (%s,%s,%s,%s, (SELECT id FROM folders WHERE lower(name) = lower(%s))) ON CONFLICT (atlas_key) DO NOTHING",
+                         (name[:80], _address(e)[:80], holes, e["key"], short))
+            c = conn.execute("SELECT id, name, location, holes, folder_id FROM courses WHERE atlas_key=%s", (e["key"],)).fetchone()
+            conn.execute("INSERT INTO course_users(course_id, user_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (c["id"], uid()))
+            return c
     except psycopg.errors.UniqueViolation:
         raise ApiError(409, DUPLICATE)

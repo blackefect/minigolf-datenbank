@@ -10,15 +10,8 @@ TOURNAMENT_SQL = """
     SELECT t.id, t.name, t.played_on, t.end_on, t.course_id, c.name AS course, c.location, c.holes, t.round_count, t.note,
            ARRAY(SELECT tp.player_id FROM tournament_players tp JOIN players p ON p.id = tp.player_id
                  WHERE tp.tournament_id = t.id ORDER BY p.name) AS player_ids,
-           (SELECT count(*) FROM rounds r WHERE r.tournament_id = t.id) AS entered,
-           ARRAY(SELECT r.player_id || ':' || r.tournament_round FROM rounds r WHERE r.tournament_id = t.id) AS done,
-           (SELECT json_object_agg(x.tournament_round, x.d) FROM
-              (SELECT tournament_round, min(played_on) AS d FROM rounds r WHERE r.tournament_id = t.id
-               GROUP BY tournament_round) x) AS round_dates,
            (SELECT json_object_agg(tp.player_id, tp.round_count) FROM tournament_players tp
              WHERE tp.tournament_id = t.id AND tp.round_count IS NOT NULL) AS player_rounds,
-           (SELECT coalesce(sum(coalesce(tp.round_count, t.round_count)), 0) FROM tournament_players tp
-             WHERE tp.tournament_id = t.id) AS required,
            (SELECT json_object_agg(p.id, p.name) FROM tournament_players tp JOIN players p ON p.id = tp.player_id
              WHERE tp.tournament_id = t.id) AS names,
            ARRAY(SELECT tp.player_id FROM tournament_players tp WHERE tp.tournament_id = t.id
@@ -27,13 +20,33 @@ TOURNAMENT_SQL = """
     FROM tournaments t JOIN courses c ON c.id = t.course_id"""
 
 
+def visible(conn=None):
+    """Spieler, deren Ergebnisse ich sehen darf."""
+    sql = "SELECT visible_players(%s) AS id"
+    return {r["id"] for r in (conn.execute(sql, me(1)) if conn else q(sql, me(1)))}
+
+
 def _tournaments(cond="", args=()):
-    """Sichtbare Turniere samt Rangliste (zwei Abfragen, unabhängig von der Anzahl)."""
+    """Turniere, an denen ich beteiligt bin, samt Rangliste. Gemeinsam teilzunehmen gibt keinen Einblick: Von Teilnehmern,
+    deren Ergebnisse ich nicht sehen darf, bleibt nur ihre Anzahl (hidden). Plätze gelten im ganzen Teilnehmerfeld."""
     ts = q(f"{TOURNAMENT_SQL} WHERE {TOUR_VISIBLE}{cond} ORDER BY t.played_on DESC, t.id DESC", (*me(4), *args))
     rows = q("""SELECT id, tournament_id, player_id, tournament_round AS round, total, aces, strokes, played_on, holes
                 FROM round_totals WHERE tournament_id = ANY(%s) ORDER BY tournament_round""", ([t["id"] for t in ts],))
+    vis = visible()
     for t in ts:
-        t["standings"] = standings(t, [r for r in rows if r["tournament_id"] == t["id"]])
+        mine = [r for r in rows if r["tournament_id"] == t["id"]]
+        table, everyone = standings(t, mine), len(t["player_ids"])
+        shown = [r for r in mine if r["player_id"] in vis]
+        t["standings"] = [x for x in table if x["player_id"] in vis]
+        t["ranked"] = sum(x["played"] > 0 for x in table)
+        t["player_ids"] = [p for p in t["player_ids"] if p in vis]
+        t["hidden"] = everyone - len(t["player_ids"])
+        t["names"], t["player_rounds"] = ({k: v for k, v in (t[f] or {}).items() if int(k) in vis} for f in ("names", "player_rounds"))
+        t["entered"], t["required"] = len(shown), sum(x["required"] for x in t["standings"])
+        t["done"] = [f"{r['player_id']}:{r['round']}" for r in shown]
+        t["round_dates"] = {}
+        for r in shown:
+            t["round_dates"][r["round"]] = min(r["played_on"], t["round_dates"].get(r["round"], r["played_on"]))
     return ts
 
 
@@ -41,8 +54,9 @@ def list_tournaments(_):
     ts = _tournaments()
     for t in ts:                       # Liste: nur Führung und Endstände, keine Einzelrunden
         st = t.pop("standings")
-        t["leader"] = ", ".join(x["player"] for x in st if x["place"] == 1) or None
-        t["leader_total"] = st[0]["total"] if st and st[0]["played"] else None
+        lead = [x for x in st if x["place"] == 1]
+        t["leader"] = ", ".join(x["player"] for x in lead) or None
+        t["leader_total"] = lead[0]["total"] if lead else None
         t["results"] = [{k: x[k] for k in ("player_id", "place", "played", "total")} for x in st if x["played"]]
     return ts
 
@@ -148,8 +162,11 @@ def update_tournament(body, tid):
             old = conn.execute("SELECT * FROM tournaments WHERE id=%s AND created_by=%s FOR UPDATE", (tid, uid())).fetchone()
             if not old:
                 raise ApiError(404, "Turnier nicht gefunden oder nicht von dir")
-            before = {r["player_id"] for r in conn.execute("SELECT player_id FROM tournament_players WHERE tournament_id=%s", (tid,))}
-            check_enterable(conn, set(player_ids) - before)
+            before = {r["player_id"]: r["round_count"] for r in conn.execute(
+                "SELECT player_id, round_count FROM tournament_players WHERE tournament_id=%s", (tid,))}
+            check_enterable(conn, set(player_ids) - set(before))
+            vis = visible(conn)                        # Teilnehmer, die ich nicht (mehr) sehen darf, bleiben unverändert dabei
+            player_ids.update({p: n if n and n < round_count else None for p, n in before.items() if p not in vis})
             used = conn.execute("SELECT player_id, tournament_round, played_on FROM rounds WHERE tournament_id=%s", (tid,)).fetchall()
             if used and course_id != old["course_id"]:
                 raise ApiError(409, "Die Anlage kann nicht geändert werden, da bereits Ergebnisse erfasst sind")
@@ -160,14 +177,14 @@ def update_tournament(body, tid):
             over = sorted({r["player_id"] for r in used
                            if r["tournament_round"] > (player_ids[r["player_id"]] or round_count)})
             if over:
-                names = [x["name"] for x in conn.execute("SELECT name FROM players WHERE id = ANY(%s) ORDER BY name", (over,))]
-                raise ApiError(409, f"Für {', '.join(names)} sind bereits mehr Runden erfasst als die neue Rundenzahl")
+                names = [x["name"] for x in conn.execute("SELECT name FROM players WHERE id = ANY(%s) ORDER BY name", (sorted(vis & set(over)),))]
+                raise ApiError(409, f"Für {', '.join(names) or 'andere Teilnehmer'} sind bereits mehr Runden erfasst als die neue Rundenzahl")
             if not old["end_on"] and not end_on:
                 # eintägig bleibt eintägig: erfasste Runden ziehen mit dem Datum um
                 conn.execute("UPDATE rounds SET played_on=%s WHERE tournament_id=%s", (played_on, tid))
             elif any(not played_on <= r["played_on"] <= (end_on or played_on) for r in used):
-                raise ApiError(409, "Es sind bereits Runden außerhalb des neuen Zeitraums erfasst "
-                                    f"(gespielt {', '.join(d.strftime('%d.%m.%Y') for d in sorted({r['played_on'] for r in used}))})")
+                days = ", ".join(f"{d:%d.%m.%Y}" for d in sorted({r["played_on"] for r in used if r["player_id"] in vis}))
+                raise ApiError(409, "Es sind bereits Runden außerhalb des neuen Zeitraums erfasst" + (f" (gespielt {days})" if days else ""))
             conn.execute("UPDATE tournaments SET name=%s, played_on=%s, end_on=%s, course_id=%s, round_count=%s, note=%s WHERE id=%s",
                          (name, played_on, end_on, course_id, round_count, note, tid))
             set_tournament_players(conn, tid, player_ids)

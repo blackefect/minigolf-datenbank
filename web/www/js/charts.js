@@ -124,10 +124,10 @@ addEventListener('scroll', hideTip, { passive: true });
 
 // Gespielte Runden je Zeitraum (gestapelt nach Rundenart) aus stats.timeline
 function roundsChartSpec(st, extra = {}) {
-  const tl = st.timeline.slice().reverse(), pl = i => periodLabel(tl[i].period, st.group), nR = v => `${v} ${v == 1 ? 'Runde' : 'Runden'}`;
+  const tl = st.timeline.slice().reverse(), pl = i => periodLabel(tl[i].period, st.group);
   return { title: 'Gespielte Runden', n: tl.length, xLabel: pl, type: 'stack', zero: true, integer: true, yFmt: v => num(v, 0),
     series: [{ name: 'Training', cls: '--c-tr', values: tl.map(t => +t.rounds_tr || 0) }, { name: 'Turnier', cls: '--c-tu', values: tl.map(t => +t.rounds_tu || 0) }],
-    tip: i => ({ head: `${pl(i)} · ${nR(tl[i].rounds)}`, rows: [{ name: 'Training', cls: '--c-tr', mark: 'bar', value: tl[i].rounds_tr || 0 }, { name: 'Turnier', cls: '--c-tu', mark: 'bar', value: tl[i].rounds_tu || 0 }] }),
+    tip: i => ({ head: `${pl(i)} · ${nRounds(tl[i].rounds)}`, rows: [{ name: 'Training', cls: '--c-tr', mark: 'bar', value: tl[i].rounds_tr || 0 }, { name: 'Turnier', cls: '--c-tu', mark: 'bar', value: tl[i].rounds_tu || 0 }] }),
     ...extra };
 }
 // Entwicklung je Runde (Spieler- und Anlagenansicht): Punkte je Runde, dazu gleitender Schnitt bzw. Bestwert bis dahin
