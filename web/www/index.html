@@ -183,9 +183,10 @@
           <label id="tourRoundWrap">Turnierrunde<select id="tourRound"></select></label>
         </div>
       </div>
+      <div id="pickBox"><div class="pickhead"><h3>Wer hat gespielt? <span class="muted" id="pickHint"></span></h3>
+        <span id="pickAll"><button type="button" class="linkbtn" data-pickall="1">Alle</button><button type="button" class="linkbtn" data-pickall="">Keine</button></span></div>
+      <div class="picklist" id="playerPick"></div></div>
       <button type="button" class="ghost scanbtn" id="scanOpen"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span><b>Spielzettel fotografieren</b><small>Handschrift einlesen und prüfen</small></span></button>
-      <div id="pickBox"><h3>Wer hat gespielt? <span class="muted" id="pickHint"></span></h3>
-      <div class="chips" id="playerPick"></div></div>
       <div class="entrybar">
         <div class="fld">Eingabe auf diesem Gerät<span class="seg" id="inputSel" role="radiogroup" aria-label="Eingabe">
           <button type="button" data-input="pc" role="radio">Tastatur</button><button type="button" data-input="mobile" role="radio">Große Tasten</button></span></div>
@@ -358,7 +359,7 @@
     </div>
     <div class="row hidden" id="tGroupRow"><div class="fld grow"><label>Gruppe<select id="tGroup"></select></label><small class="muted" id="tGroupHint"></small></div></div>
     <div id="tPlayersBox"><h3>Teilnehmer <span class="muted" id="tCount"></span></h3>
-    <div class="pchips" id="tPlayers"></div></div>
+    <div class="picklist" id="tPlayers"></div></div>
     <div id="tRoundsByWrap" class="hidden">
       <h3>Runden je Teilnehmer <span class="muted">(nur ändern, wenn jemand weniger Runden spielt)</span></h3>
       <div class="prounds" id="tRoundsBy"></div>

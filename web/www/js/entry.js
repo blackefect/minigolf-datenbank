@@ -96,15 +96,16 @@ function renderEntry() {
   if (t) entry.players = entry.players.filter(pid => t.enter_ids.includes(pid) && tourNeed(t, pid) >= tr && !tourDone(t, pid, tr));
   const own = entryChoice();
   if (allPlayers.length && (sharingLoaded || !entry.group)) entry.players = entry.players.filter(id => own.some(p => p.id === id));
-  if (!t && own.length === 1) entry.players = [own[0].id];              // nur ich selbst: nichts auszuwählen
-  $('pickBox').classList.toggle('hidden', t ? t.enter_ids.length < 2 : own.length < 2);
+  const g = sharing.groups.find(x => x.id === entryGroup()), choice = t ? own.filter(p => t.enter_ids.includes(p.id)) : own;
+  if (!t && !g && own.length === 1) entry.players = [own[0].id];        // nur ich selbst: nichts auszuwählen
+  $('pickBox').classList.toggle('hidden', !g && choice.length < 2);
   $('courseMore').classList.toggle('hidden', !!t);
-  $('pickHint').textContent = t ? `Teilnehmer von „${t.name}“, Runde ${tr}` : 'antippen';
-  $('playerPick').innerHTML = (t ? own.filter(p => t.enter_ids.includes(p.id)) : own).map(p => t && tourNeed(t, p.id) < tr
-      ? `<button type="button" class="done" disabled>${esc(p.name)} · spielt nur ${tourNeed(t, p.id)}</button>`
-      : t && tourDone(t, p.id, tr)
-      ? `<button type="button" class="done" disabled>${esc(p.name)} · erfasst</button>`
-      : `<button type="button" data-pid="${p.id}" class="${entry.players.includes(p.id) ? 'on' : ''}" aria-pressed="${entry.players.includes(p.id)}">${esc(p.name)}</button>`).join('');
+  const fixed = p => t && (tourNeed(t, p.id) < tr ? `spielt nur ${tourNeed(t, p.id)}` : tourDone(t, p.id, tr) ? 'erfasst' : '');
+  const open = choice.filter(p => !fixed(p));                          // Mitglieder ohne Spieler stehen zur Erklärung mit dabei
+  $('pickHint').textContent = open.length ? `${entry.players.length} von ${open.length}` : '';
+  $('pickAll').classList.toggle('hidden', open.length < 3);
+  $('playerPick').innerHTML = choice.map(p => whoRow(p, entry.players.includes(p.id), fixed(p))).join('') +
+    (g && !t ? g.members.filter(m => !m.player_id).map(m => whoRow(m, false, 'Konto ohne Spieler')).join('') : '');
   const c = entryCourse(), ps = entryPlayers();   // feste Reihenfolge der Spielerliste
   if (!c || !ps.length) {
     $('scoreT').innerHTML = `<tr><td class="empty" style="position:static;white-space:normal;max-width:none">${entryEmpty(c)}</td></tr>`;
@@ -258,6 +259,13 @@ $('playerPick').addEventListener('click', e => {
   } else entry.players.push(id);
   renderEntry();
 });
+$('pickAll').addEventListener('click', e => {
+  const all = e.target.closest('[data-pickall]')?.dataset.pickall; if (all == null) return;
+  if (!all && entry.players.some(hasScores) && !confirm('Die eingetragenen Schläge werden verworfen. Fortfahren?')) return;
+  if (!all) entry.scores = {};
+  entry.players = all ? [...$('playerPick').querySelectorAll('[data-pid]')].map(b => +b.dataset.pid) : [];
+  renderEntry();
+});
 // --- Tabelleneingabe (PC): Felder liegen zeilenweise im DOM, n Spieler je Zeile ---
 const cells = () => [...$('scoreT').querySelectorAll('tbody input')];
 const coarsePointer = matchMedia('(pointer: coarse)');
@@ -379,7 +387,14 @@ $('save').addEventListener('click', async () => {
   const c = entryCourse();
   if (!c || !entry.players.length) return msg('Bitte Anlage und mindestens einen Spieler wählen.');
   const name = id => allPlayers.find(p => p.id === id)?.name;
-  const missing = entry.players.filter(id => scoreOf(id).length !== c.holes || scoreOf(id).some(v => !v));
+  const open = () => entry.players.filter(id => scoreOf(id).length !== c.holes || scoreOf(id).some(v => !v));
+  // Für jemanden steht gar nichts da, alle anderen sind fertig: Wer nicht mitgespielt hat, bleibt draußen
+  const idle = open(), names = idle.map(name).join(' und ');
+  if (idle.length && idle.length < entry.players.length && !idle.some(hasScores) &&
+      confirm(`Für ${names} ist nichts eingetragen. Runde ohne ${names} speichern?`)) {
+    entry.players = entry.players.filter(id => !idle.includes(id)); renderEntry();
+  }
+  const missing = open();
   if (missing.length) return msg('Noch nicht alle Bahnen ausgefüllt: ' + missing.map(name).join(', '));
   $('save').disabled = true;
   try {

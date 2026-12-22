@@ -6,6 +6,8 @@ async function loadPlayers() {
 }
 // für diese Spieler darf ich Runden erfassen: in einer Gruppe für ihre Mitglieder, sonst für mich und wer es mir erlaubt hat
 const enterable = gid => allPlayers.filter(p => gid ? p.group_ids.includes(gid) : p.can_enter);
+// Zeile zum An- und Abwählen eines Spielers; mit note fest und nicht wählbar
+const whoRow = (p, on, note) => `<button type="button" role="checkbox" aria-checked="${on}" class="${on ? 'on' : ''}" ${note ? 'disabled' : `data-pid="${p.id}"`}><span>${esc(p.name)}</span><small>${note || (on ? 'spielt mit' : 'nicht dabei')}</small></button>`;
 const groupOptions = () => '<option value="">Ohne Gruppe, nur für mich</option>' + sharing.groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
 async function loadCourses(selectId) {
   courses = await api('courses');

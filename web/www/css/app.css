@@ -207,11 +207,14 @@ dialog .actions { display:flex; justify-content:flex-end; gap:10px; margin-top:8
 .names, .flist { margin:4px 0 12px; max-height:45vh; overflow-y:auto; padding:2px 4px 2px 2px; } .names { display:flex; flex-direction:column; gap:6px; }
 .names label { flex-direction:row; align-items:center; gap:10px; } .names label span { width:58px; flex:none; color:var(--muted); font-weight:400; }
 .names input, .flist input { flex:1; min-width:0; } .flist .row { margin-bottom:8px; flex-wrap:nowrap; }
-.chips, .pchips { display:flex; flex-wrap:wrap; gap:7px; margin:4px 0 14px; } .pchips { max-height:30vh; overflow-y:auto; }
-.chips button, .pchips button { background:transparent; color:var(--fg); border-color:var(--field); border-radius:99px; font-weight:500; padding:6px 14px; }
-.chips button:hover, .pchips button:hover { border-color:var(--blue); }
-.chips button.on, .pchips button.on { background:var(--blue); border-color:var(--blue); color:var(--on-blue); }
-.chips button.done { border-style:dashed; color:var(--muted); cursor:default; }
+.picklist { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap:6px; margin:4px 0 14px; max-height:min(46vh, 330px); overflow-y:auto; }
+.picklist button { display:flex; align-items:center; gap:10px; min-width:0; background:transparent; color:var(--fg); border-color:var(--field); font-weight:500; padding:7px 12px; text-align:left; }
+.picklist button::before { content:""; flex:none; width:18px; height:18px; border:1.5px solid var(--muted); border-radius:4px; font-size:13px; font-weight:700; line-height:16px; text-align:center; }
+.picklist button span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .picklist button small { margin-left:auto; flex:none; color:var(--muted); font-size:12.5px; font-weight:400; }
+.picklist button:not(:disabled):hover { border-color:var(--blue); }
+.picklist button.on { background:color-mix(in srgb, var(--blue) 9%, var(--card)); border-color:var(--blue); font-weight:600; } .picklist button.on::before { content:"✓"; background:var(--blue); border-color:var(--blue); color:var(--on-blue); }
+.picklist button:disabled { opacity:.85; border-style:dashed; cursor:default; } .picklist button:disabled:not(.on) { color:var(--muted); } .picklist button:disabled:not(.on)::before { visibility:hidden; }
+.pickhead { display:flex; align-items:baseline; justify-content:space-between; gap:12px; } .pickhead h3 { margin-bottom:4px; } .pickhead .linkbtn + .linkbtn { margin-left:12px; }
 .prounds { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:6px 16px; margin:4px 0 12px; }
 .prounds label { flex-direction:row; align-items:center; justify-content:space-between; } .prounds input { width:64px; }
 .tourbox { background:var(--gold-soft); border-radius:8px; padding:12px 14px; margin:0 0 12px; } .tourbox .row { margin:0; }
@@ -355,7 +358,7 @@ details.ocrtext pre { max-height:160px; overflow:auto; }
   .scroll th, .scroll td { padding:9px 8px; } td .kind, td .tag { display:table; margin:3px 0 0; } #ovRecent td:nth-child(3), #rounds td:nth-child(3), #tourTable td:nth-child(3) { min-width:130px; }
   .search input { max-width:none; } td.act button { padding:8px 10px; } .invite label, .invite input:not([type=checkbox]) { width:100%; }
   .tab[data-tab=entry] .row { gap:10px; } .tab[data-tab=entry] .row > label { flex:1 1 40%; min-width:0 !important; } .tab[data-tab=entry] .row > .fld, .entrybar > .fld { flex-basis:100%; flex-grow:1; } .tab[data-tab=entry] .row > label > * { width:100%; }
-  .seg { display:flex; } .seg button { flex:1; padding:10px 8px; } .chips button { padding:9px 15px; }
+  .seg { display:flex; } .seg button { flex:1; padding:10px 8px; } .picklist button { padding:11px 12px; }
   .scorebox { max-height:none; overflow:visible; border:none; margin:0 -14px; } table.score { width:100%; table-layout:fixed; } table.score th, table.score td { padding:3px 2px; }
   table.score th:first-child, table.score td:first-child { width:58px; min-width:0; max-width:none; padding-left:14px; } table.score td:last-child, table.score th:last-child { padding-right:14px; } table.score td:first-child .hn { max-width:100%; } table.score thead .sum { font-size:12px; }
   table.score input { width:100%; height:46px; font-size:20px; scroll-margin:80px 0 20px; }

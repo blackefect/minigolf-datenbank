@@ -146,10 +146,10 @@ function renderTourPlayers() {
   const own = enterable(+$('tGroup').value || null);
   tourChoice = [...own, ...inT.filter(id => !own.some(p => p.id === id)).map(id => ({ id, name: t.names[id] }))];
   const used = new Set((t?.done || []).map(d => +d.split(':')[0]));
-  $('tPlayers').innerHTML = tourChoice.map(p => `<button type="button" data-pid="${p.id}" class="${tPick.has(p.id) ? 'on' : ''}" ${used.has(p.id) ? 'disabled title="Hat bereits Ergebnisse"' : ''}>${esc(p.name)}</button>`).join('')
+  $('tPlayers').innerHTML = tourChoice.map(p => whoRow(p, tPick.has(p.id), used.has(p.id) && 'hat Ergebnisse')).join('')
     || '<span class="muted">Mit diesem Konto ist kein Spieler verknüpft. Wähle oben eine Gruppe, um für ihre Mitglieder ein Turnier anzulegen.</span>';
   $('tPlayersBox').classList.toggle('hidden', tourChoice.length === 1 && tPick.has(tourChoice[0].id));   // nur ich selbst: nichts auszuwählen
-  $('tCount').textContent = tPick.size ? `${tPick.size} ausgewählt` : '';
+  $('tCount').textContent = tourChoice.length ? `${tPick.size} von ${tourChoice.length}` : '';
   renderTourRoundsBy();
 }
 let tRoundsBy = {};
